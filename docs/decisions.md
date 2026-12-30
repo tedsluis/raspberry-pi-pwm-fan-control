@@ -1,0 +1,135 @@
+# Decisions
+
+Each decision has a status: **fixed** (given by the owner), **proposed**
+(recommended, waiting for the owner's approval), **approved** or **open**
+(needs a measurement or an answer first). The evidence is in
+[`analyse.md`](analyse.md).
+
+## D1. Target platform — fixed
+
+Raspberry Pi 4B, Fedora 45, aarch64. Other models and distributions are not
+broken on purpose and not tested. The Pi 5 has its own fan connector and is
+out of scope; it is only documented.
+
+## D2. Control line — fixed
+
+GPIO 18 (BCM), physical pin 12. No other line is driven.
+
+Reason: it is the default of this repository, and the line is free on the
+target Pi. GPIO 14, the default for this fan on Raspberry Pi OS, is in use
+there as the UART transmit pin (`enable_uart=1`, pin muxed to
+`fe215040.serial`).
+
+## D3. No device-tree overlays — fixed
+
+The control stays in user space through `/dev/gpiochipN`. If software PWM turns
+out to be unusable, alternatives are presented to the owner; no overlay is
+chosen without approval.
+
+## D4. Base image — proposed
+
+**Recommendation: `docker.io/library/python:3.12-slim`, pinned by digest, with
+the lgpio wheel from PyPI.**
+
+| | A: `python:3.12-slim` + wheel | B: `fedora:45` build stage + `fedora-minimal:45` |
+|---|---|---|
+| Image size (aarch64, measured) | 159 MB | 220 MB |
+| Compiler in the build | no | yes (gcc, swig, python3-devel) |
+| lgpio | prebuilt wheel 0.2.2.0 | built from upstream git, pinned commit |
+| Patches | none | four `-D` compatibility macros, see analysis |
+| Python | 3.12 (security fixes until October 2028) | 3.15 |
+| Base maintained until | Python 3.12 end of life | Fedora 45 end of life, 2027-12-08 |
+| Updates | Renovate bumps the digest | Renovate bumps the digest; each new Fedora brings a new Python and SWIG, which can break the build again |
+
+Reason: A is smaller, needs no compiler and no patch, and has the longer
+support window. The container does not have to match the host distribution:
+it only uses the kernel's GPIO character device. B is proven to work (see the
+analysis) and is kept as the documented fallback for the day lgpio has no
+wheel for a supported Python.
+
+## D5. lgpio source — proposed
+
+PyPI wheel `lgpio==0.2.2.0` for CPython 3.12 on aarch64, installed with
+`--only-binary` and a pinned hash. Fedora has no lgpio package. The source
+distribution on PyPI does not compile on Python 3.15.
+
+## D6. Chip detection — proposed
+
+`fan.py` looks for the GPIO chip by label (`pinctrl-bcm2711`, and
+`pinctrl-bcm2835` for older models) among the `/dev/gpiochip*` devices it can
+see. A new option forces a chip number. If no label matches, it falls back to
+chip 0 with a warning, which is the old behaviour.
+
+The Quadlet passes exactly one device. On the target Pi the header chip is
+`/dev/gpiochip0`. How the install script handles a host where the number
+differs is decided in phase 3.
+
+## D7. Behaviour on failure — open
+
+Requirement (fixed): on any error, on stop and on an unreadable temperature
+the fan runs. The design depends on a measurement in phase 1: what the fan
+does when the line is released. The kernel log says
+`GPIO_OUT persistence: no`, so a released line becomes an input again; on the
+Pi 4 GPIO 18 then has its default pull-down.
+
+- If the fan runs with a released line: release is the safe state, and a
+  process killed with SIGKILL fails safe by itself.
+- If the fan stops with a released line: the script drives the line to "on"
+  before exit, and SIGKILL needs a second safeguard (for example an
+  `ExecStopPost=` step). That design is presented to the owner first.
+
+## D8. Service form — fixed (Quadlet), details proposed
+
+A Quadlet `.container` unit, as for everything else on the target Pi.
+
+Proposed details:
+
+- systemd alone manages restarts (`Restart=on-failure`); no Podman restart
+  policy.
+- `DefaultDependencies=false` in the `[Quadlet]` section, because Quadlet
+  otherwise adds `After=network-online.target`. Cooling does not need the
+  network.
+- `Pull=never` and an image reference that is already in local storage, so
+  starting never downloads anything.
+- SELinux stays enforcing with labels enabled. On the target Pi the boolean
+  `container_use_devices` is already on (set by the PiAware playbook for the
+  SDR sticks). Whether the GPIO device needs it is verified in phase 1.
+
+## D9. Installation without a container — proposed
+
+**Recommendation: no separate packaging.** `fan.py` stays a single file with
+one dependency, and the README gets a short section on running it in a
+virtual environment. A package or a second service form would double the
+testing for little gain.
+
+## D10. Getting the image onto the Pi before publication — proposed
+
+Build on the workstation for aarch64 (QEMU), then
+`podman save | ssh … podman load`. No registry, no network dependency, and the
+Pi spends no CPU on building. After publication on GHCR the image is pulled by
+digest, as a deliberate step.
+
+## D11. PWM frequency — open
+
+The default stays 10000 Hz for backward compatibility. The frequency that
+suits the official Case Fan is measured in phase 1 and then used in the
+Quadlet and documented.
+
+## D12. Metrics on the target Pi — open
+
+The `--node-exporter` option stays. The target Pi has no node-exporter and no
+`/var/lib/node_exporter`, so the proposal is to leave the option off there.
+Question for the owner.
+
+## D13. Deployment through Materia — fixed
+
+During this project the service is installed with an idempotent install
+script from this repository, with an uninstall script. The final deployment
+through `raspberry-fedora-piaware` is delivered as a proposal in phase 5; that
+repository is not changed.
+
+## D14. Publication — fixed
+
+The image is published on GHCR by a workflow that runs on a tag, after lint
+and tests. Pushing, tagging and publishing happen only after the owner's
+approval.
