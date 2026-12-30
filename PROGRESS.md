@@ -31,42 +31,29 @@ the base image (D4), D5, D6, D8, D9, D10, metrics off on this Pi (D12) and
 the wiring. Baseline without a fan, normal load, 16 minutes: 43.3 to 46.3 °C,
 average 44.7 °C.
 
-## Phase 1: minimal working on Fedora 45 — in progress
+## Phase 1: minimal working on Fedora 45 — done, waiting for approval
 
-Done on the workstation:
+- `Containerfile` on `python:3.12-slim` (digest) with the lgpio wheel (hash);
+  `Dockerfile` is a symlink. Two builds give identical contents; 159 MB.
+- Fan connected by the owner on 2026-12-30 (pins 4, 6, 12).
+- Measurements in `docs/measurements.md`. In short: low = off, high = on;
+  released = last state unless the pull-up is configured, then on; 10 kHz
+  costs 27 % of a core and does not cool at a low duty; 100 Hz costs 0.8 %
+  and is controllable; starts at 40 %.
+- New decisions proposed: D7 (pull-up as fail-safe) and D11 (100 Hz,
+  `--fan-low=40`, optional kick).
 
-- `Containerfile` (base image by digest, lgpio wheel by hash); `Dockerfile`
-  is a symlink to it and builds too.
-- Two `--no-cache` builds for `linux/arm64` give the same Python (3.12.16),
-  the same packages and the same `_lgpio` binary; image size 159 MB.
-- `import lgpio` and `fan.py --help` work in the aarch64 image.
-- `tools/pwm_probe.py`: the measurement script for the Pi. It is piped into a
-  container over ssh, so nothing is installed on the host.
+State of the Pi after phase 1: no fan service, no test image, no files.
+GPIO 18 is released with the pull-up configured, so the fan runs at full
+speed. That bias lasts until the next reboot.
 
-Fan connected by the owner on 2026-12-30 (pins 4, 6, 12), with the Pi
-running. Read at 21:05 with the line still released: 38.5 to 40.4 °C, about
-5 °C below the baseline. That suggests the fan runs with a released line; to
-be confirmed by the owner's observation.
-
-Waiting for: the owner's approval to load the image on the Pi and run the
-test containers.
-
-Next steps on the Pi, in this order:
-
-1. `podman save localhost/fan-p1-1 | ssh … podman load`.
-2. `pwm_probe.py states`: released, 100 %, 0 %, released. Owner reports what
-   the fan does in each step.
-3. Unchanged `fan.py --verbose`.
-4. `pwm_probe.py freqs 10000 1000 100 50 25`: CPU use and whether the speed
-   differs from full.
-5. `pwm_probe.py start FREQ 10 20 30 40 50` at the best frequency.
-6. Remove the test image from the Pi unless agreed otherwise.
-
-Throw-away images on the workstation: `localhost/fantest-a`, `fantest-b2`,
-`fantest-b3`, `fan-p1-2`, `fan-p1-df` (may be removed); `fan-p1-1` is the
-image for the Pi test.
+Open: start from standstill below 40 % was not established.
 
 ## Phase 2: the script — not started
+
+Next step after approval: tests first (pytest with a fake lgpio), then the
+rewrite of `fan.py` with argparse, chip detection, hysteresis, pull-up,
+signal handling, atomic metrics and logging.
 
 ## Phase 3: service and test on the Pi — not started
 

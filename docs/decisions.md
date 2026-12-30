@@ -64,19 +64,28 @@ The Quadlet passes exactly one device. On the target Pi the header chip is
 `/dev/gpiochip0`. How the install script handles a host where the number
 differs is decided in phase 3.
 
-## D7. Behaviour on failure — open
+## D7. Behaviour on failure — proposed
 
 Requirement (fixed): on any error, on stop and on an unreadable temperature
-the fan runs. The design depends on a measurement in phase 1: what the fan
-does when the line is released. The kernel log says
-`GPIO_OUT persistence: no`, so a released line becomes an input again; on the
-Pi 4 GPIO 18 then has its default pull-down.
+the fan runs.
 
-- If the fan runs with a released line: release is the safe state, and a
-  process killed with SIGKILL fails safe by itself.
-- If the fan stops with a released line: the script drives the line to "on"
-  before exit, and SIGKILL needs a second safeguard (for example an
-  `ExecStopPost=` step). That design is presented to the owner first.
+Measured (see [`measurements.md`](measurements.md)): low is off, high is on.
+A released line keeps the fan in its last state with the default pull-down,
+and turns the fan on when the internal pull-up is configured. The pull-up
+stays after the line is released, also after SIGKILL.
+
+Proposed design:
+
+- The line is claimed with the internal pull-up. From then on every way of
+  losing the process, including SIGKILL and a crash of the container, ends
+  with the fan on.
+- On SIGTERM, SIGINT, an unexpected exception or an unreadable temperature
+  the script sets 100 % itself before it exits or, for the temperature,
+  while it keeps trying.
+- Residual risk: between a reboot and the start of the service the pin has
+  its default pull-down. The fan was on in that situation when it was first
+  connected, but that state is not guaranteed. Checked in phase 3 at the
+  reboot test.
 
 ## D8. Service form — fixed (Quadlet), details approved 2026-12-30
 
@@ -109,11 +118,17 @@ Build on the workstation for aarch64 (QEMU), then
 Pi spends no CPU on building. After publication on GHCR the image is pulled by
 digest, as a deliberate step.
 
-## D11. PWM frequency — open
+## D11. PWM frequency and lowest duty — proposed
 
-The default stays 10000 Hz for backward compatibility. The frequency that
-suits the official Case Fan is measured in phase 1 and then used in the
-Quadlet and documented.
+Measured: at 10 kHz the process uses 27 % of one core and the fan does not
+cool at 20 to 36 % duty; at 100 Hz it uses 0.8 % and the cooling follows the
+duty.
+
+- The default of `--pwm-freq` stays 10000 for backward compatibility; the
+  Quadlet and the README use **100 Hz** for the official Case Fan.
+- The fan starts from standstill at 40 %; below that is unknown. The Quadlet
+  uses `--fan-low=40`. A start-up kick is added as an option that is off by
+  default, so the script's behaviour does not change for other fans.
 
 ## D12. Metrics on the target Pi — approved 2026-12-30
 

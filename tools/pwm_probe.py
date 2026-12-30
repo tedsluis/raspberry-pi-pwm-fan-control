@@ -9,6 +9,7 @@ Runs inside the container on the Pi; nothing is installed on the host:
 Arguments: the number of seconds per step, then the steps:
 
     rel         line released (input)
+    pullup      no step: claim the line with the internal pull-up from here on
     lo, hi      line driven low or high
     FREQ:DUTY   software PWM, for example 100:30 for 100 Hz at 30 %
 
@@ -44,10 +45,11 @@ class Probe:
             raise SystemExit(f"chip 0 has label {label!r}, expected {CHIP_LABEL!r}")
         self.claimed = False
         self.pwm_active = False
+        self.flags = 0
 
     def claim(self, level: int) -> None:
         if not self.claimed:
-            lgpio.gpio_claim_output(self.chip, GPIO, level)
+            lgpio.gpio_claim_output(self.chip, GPIO, level, self.flags)
             self.claimed = True
 
     def level(self, level: int) -> None:
@@ -102,6 +104,9 @@ def main() -> None:
     results = []
     try:
         for step in steps:
+            if step == "pullup":
+                probe.flags = lgpio.SET_PULL_UP
+                continue
             if step == "rel":
                 probe.release()
             elif step in ("lo", "hi"):
