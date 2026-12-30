@@ -1,0 +1,22 @@
+[project]
+name = "raspberry-pi-pwm-fan-control"
+version = "2.0.0"
+description = "Fan control for the Raspberry Pi with software PWM, based on the CPU temperature"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+
+# Runtime dependency: requirements.txt (lgpio, pinned by hash).
+# Development tools: requirements-dev.txt.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--cov=fan --cov-report=term-missing --cov-fail-under=80"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF"]
