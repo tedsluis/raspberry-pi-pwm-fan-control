@@ -1,0 +1,54 @@
+# Quadlet unit for the fan control. Install as root:
+#
+#   cp raspberryfan.container /etc/containers/systemd/
+#   podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0
+#   systemctl daemon-reload
+#   systemctl start raspberryfan.service
+#
+# The values under Exec= suit the official Raspberry Pi 4 Case Fan with its
+# control lead on GPIO 18 (pin 12). See the README for other fans.
+
+[Unit]
+Description=Raspberry Pi PWM fan control
+Documentation=https://github.com/tedsluis/raspberry-pi-pwm-fan-control
+# Keep retrying: no start limit, so systemd never gives up on cooling.
+StartLimitIntervalSec=0
+
+[Quadlet]
+# Quadlet would add After=network-online.target. Cooling does not need the
+# network and should start as early as possible.
+DefaultDependencies=false
+
+[Container]
+Image=ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0
+ContainerName=raspberryfan
+# The image is pulled only when it is not in local storage yet, so a normal
+# boot needs no network.
+Pull=missing
+Network=none
+# Only the GPIO chip with the header pins; check with "gpiodetect".
+AddDevice=/dev/gpiochip0
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+Exec=/usr/bin/python3 /src/fan.py \
+    --min-temp=40 \
+    --max-temp=60 \
+    --fan-low=40 \
+    --fan-high=100 \
+    --wait-time=5 \
+    --pwm-gpio=18 \
+    --pwm-freq=100
+
+# For metrics, create /var/lib/node_exporter on the host, add --node-exporter
+# to Exec= and enable:
+# Volume=/var/lib/node_exporter:/var/lib/node_exporter:Z
+
+[Service]
+# systemd alone restarts the container. A stop requested with "systemctl
+# stop" ends with exit status 0 and is not restarted.
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

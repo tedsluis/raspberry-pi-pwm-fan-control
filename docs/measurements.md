@@ -114,3 +114,27 @@ result is within the noise of "off".
 | Usable frequencies | 25 to 1000 Hz work; 10 kHz only at a high duty. |
 | Start-up duty | Starts at 40 % and 100 Hz. Below 40 % unknown. |
 | CPU use | 10 kHz: 27 %; 1 kHz: 4.7 %; 100 Hz: 0.8 %; 25 Hz: 0.4 % of one core. |
+
+## 7. The rewritten script on the Pi (phase 2 and 3)
+
+Date: 2026-12-30, 22:50 to 23:20, same method. `fan.py` 2.0.0 at 100 Hz in
+a temporary container. The room had cooled further, so the levels are lower
+than in the earlier runs.
+
+| Case | Result |
+|---|---|
+| Constant 40 % | settled at 39.2 °C; 0.9 % of one core, 10 MB memory |
+| `podman stop` (SIGTERM) | stopped in 0.7 s, exit status 0, log `received SIGTERM`, `stopped; fan at 100 %`; pin is an input with pull-up, reads high; 37.3 °C afterwards (fan on) |
+| SIGKILL in the middle of PWM | exit status 137; pin is an input with pull-up, reads high; 37.2 °C afterwards (fan on) |
+| Fan off (`--min-temp=80`) | 41.3 °C and rising |
+| Unreadable temperature (`--temp-file=/nonexistent`) | one error line, duty 100 %; 38.4 °C and falling (fan on) |
+| Normal settings (40 to 60 °C, `--fan-low=40`, 5 s) | 0.8 % of one core; the fan switched off at 38.0 °C and on again at 40.9 °C, 41 readings: 12 at 0 %, 22 at 40 %, 7 at 43 % |
+| Hardened container (`--read-only --cap-drop=all --security-opt=no-new-privileges --network=none`) | works; no effective capabilities; SELinux `container_t`, no denials |
+
+At this load and room temperature the Pi sits right at `--min-temp=40`, so
+the fan switches on and off every few minutes. The hysteresis of 2 °C keeps
+that from happening every reading.
+
+The container runs as root inside its own namespaces because
+`/dev/gpiochip0` is `root:root` with mode `0600`. A non-root user would need
+a udev rule on the host; that is not done.

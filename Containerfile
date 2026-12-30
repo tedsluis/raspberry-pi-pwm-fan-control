@@ -5,6 +5,15 @@
 # lgpio has prebuilt wheels up to CPython 3.12 only, see docs/decisions.md.
 FROM docker.io/library/python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
+LABEL org.opencontainers.image.title="raspberry-pi-pwm-fan-control" \
+      org.opencontainers.image.description="Fan control for the Raspberry Pi with software PWM, based on the CPU temperature" \
+      org.opencontainers.image.source="https://github.com/tedsluis/raspberry-pi-pwm-fan-control" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
+
+# The root file system may be read-only, and logs must not sit in a buffer.
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
 COPY requirements.txt /tmp/requirements.txt
 
 # /usr/bin/python3 keeps the command line of earlier versions working:
