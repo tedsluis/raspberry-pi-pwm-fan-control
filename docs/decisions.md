@@ -64,7 +64,7 @@ The Quadlet passes exactly one device. On the target Pi the header chip is
 `/dev/gpiochip0`. How the install script handles a host where the number
 differs is decided in phase 3.
 
-## D7. Behaviour on failure — proposed
+## D7. Behaviour on failure — approved 2026-12-30
 
 Requirement (fixed): on any error, on stop and on an unreadable temperature
 the fan runs.
@@ -118,7 +118,7 @@ Build on the workstation for aarch64 (QEMU), then
 Pi spends no CPU on building. After publication on GHCR the image is pulled by
 digest, as a deliberate step.
 
-## D11. PWM frequency and lowest duty — proposed
+## D11. PWM frequency and lowest duty — approved 2026-12-30
 
 Measured: at 10 kHz the process uses 27 % of one core and the fan does not
 cool at 20 to 36 % duty; at 100 Hz it uses 0.8 % and the cooling follows the
@@ -135,12 +135,23 @@ duty.
 The `--node-exporter` option stays. The target Pi has no node-exporter and no
 `/var/lib/node_exporter`, so the option is left off there.
 
-## D13. Deployment through Materia — fixed
+## D13. Deployment through Materia — fixed, changed 2026-12-30
 
-During this project the service is installed with an idempotent install
-script from this repository, with an uninstall script. The final deployment
-through `raspberry-fedora-piaware` is delivered as a proposal in phase 5; that
-repository is not changed.
+The owner decided on 2026-12-30 that the real deployment on the Pi (Quadlet,
+rolled out by Materia) goes through the `raspberry-fedora-piaware`
+repository. This replaces the earlier plan of an install and uninstall
+script in this repository.
+
+Consequences:
+
+- This repository delivers the image on GHCR and an example Quadlet
+  (`raspberryfan.container`) for other users.
+- The PiAware repository gets a component with its own Quadlet, with the
+  image pinned by digest as its rules require. That needs a published image
+  first, so publication (phase 4) comes before the service test on the Pi
+  (phase 3).
+- Tests before publication run in temporary containers from an image loaded
+  with `podman save | podman load` (D10).
 
 ## D14. Publication — fixed
 
