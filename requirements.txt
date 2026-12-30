@@ -1,0 +1,5 @@
+# Runtime dependency of fan.py. Hashes pin the exact wheels (CPython 3.12);
+# there is no wheel for newer Python versions, see docs/decisions.md (D4, D5).
+lgpio==0.2.2.0 \
+    --hash=sha256:d907db79292c721c605af08187385ddb3b7af09907e1ffca56cf0cd6558ace0a \
+    --hash=sha256:2aadff092f642fcdada8457c158f87259dfda3a89ec19bae0b99ff22b34aac4b

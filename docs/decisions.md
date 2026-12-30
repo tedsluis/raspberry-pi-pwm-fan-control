@@ -26,9 +26,9 @@ The control stays in user space through `/dev/gpiochipN`. If software PWM turns
 out to be unusable, alternatives are presented to the owner; no overlay is
 chosen without approval.
 
-## D4. Base image — proposed
+## D4. Base image — approved 2026-12-30
 
-**Recommendation: `docker.io/library/python:3.12-slim`, pinned by digest, with
+**Decision: `docker.io/library/python:3.12-slim`, pinned by digest, with
 the lgpio wheel from PyPI.**
 
 | | A: `python:3.12-slim` + wheel | B: `fedora:45` build stage + `fedora-minimal:45` |
@@ -47,13 +47,13 @@ it only uses the kernel's GPIO character device. B is proven to work (see the
 analysis) and is kept as the documented fallback for the day lgpio has no
 wheel for a supported Python.
 
-## D5. lgpio source — proposed
+## D5. lgpio source — approved 2026-12-30
 
 PyPI wheel `lgpio==0.2.2.0` for CPython 3.12 on aarch64, installed with
 `--only-binary` and a pinned hash. Fedora has no lgpio package. The source
 distribution on PyPI does not compile on Python 3.15.
 
-## D6. Chip detection — proposed
+## D6. Chip detection — approved 2026-12-30
 
 `fan.py` looks for the GPIO chip by label (`pinctrl-bcm2711`, and
 `pinctrl-bcm2835` for older models) among the `/dev/gpiochip*` devices it can
@@ -78,7 +78,7 @@ Pi 4 GPIO 18 then has its default pull-down.
   before exit, and SIGKILL needs a second safeguard (for example an
   `ExecStopPost=` step). That design is presented to the owner first.
 
-## D8. Service form — fixed (Quadlet), details proposed
+## D8. Service form — fixed (Quadlet), details approved 2026-12-30
 
 A Quadlet `.container` unit, as for everything else on the target Pi.
 
@@ -95,14 +95,14 @@ Proposed details:
   `container_use_devices` is already on (set by the PiAware playbook for the
   SDR sticks). Whether the GPIO device needs it is verified in phase 1.
 
-## D9. Installation without a container — proposed
+## D9. Installation without a container — approved 2026-12-30
 
-**Recommendation: no separate packaging.** `fan.py` stays a single file with
+**Decision: no separate packaging.** `fan.py` stays a single file with
 one dependency, and the README gets a short section on running it in a
 virtual environment. A package or a second service form would double the
 testing for little gain.
 
-## D10. Getting the image onto the Pi before publication — proposed
+## D10. Getting the image onto the Pi before publication — approved 2026-12-30
 
 Build on the workstation for aarch64 (QEMU), then
 `podman save | ssh … podman load`. No registry, no network dependency, and the
@@ -115,11 +115,10 @@ The default stays 10000 Hz for backward compatibility. The frequency that
 suits the official Case Fan is measured in phase 1 and then used in the
 Quadlet and documented.
 
-## D12. Metrics on the target Pi — open
+## D12. Metrics on the target Pi — approved 2026-12-30
 
 The `--node-exporter` option stays. The target Pi has no node-exporter and no
-`/var/lib/node_exporter`, so the proposal is to leave the option off there.
-Question for the owner.
+`/var/lib/node_exporter`, so the option is left off there.
 
 ## D13. Deployment through Materia — fixed
 

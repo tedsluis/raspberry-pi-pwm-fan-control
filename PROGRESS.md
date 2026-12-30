@@ -19,44 +19,47 @@ Branch: `modernize-fedora45` (not pushed).
 - The Pi is managed from `~/git/raspberry-fedora-piaware`; that repository is
   not changed.
 
-## Phase 0: analysis — done, waiting for approval
+## Phase 0: analysis — done, approved 2026-12-30
 
-Status: delivered 2026-12-30. Nothing was changed on the Pi.
+Delivered in `docs/analyse.md` and `docs/decisions.md`. The owner approved
+the base image (D4), D5, D6, D8, D9, D10, metrics off on this Pi (D12) and
+the wiring. Baseline without a fan, normal load, 16 minutes: 43.3 to 46.3 °C,
+average 44.7 °C.
 
-- All 13 confirmed findings located in the code; 8 additional findings.
-- H14 (lgpio on Python 3.15): confirmed. The PyPI sdist does not compile on
-  Python 3.15; the upstream git source does with four compiler defines; the
-  3.12 wheel works in `python:3.12-slim`.
-- H15 (GPIO ABI): lg uses v2 only; the kernel offers v2 (and v1).
-- H16 (software PWM under load) and H17 (released line): to be measured in
-  phase 1.
-- The Pi: Fedora 45, kernel 7.3.11, Podman 6.2.1, SELinux enforcing,
-  `/dev/gpiochip0` = `pinctrl-bcm2711`, GPIO 18 free, no fan control and no
-  node-exporter present.
-- Baseline without a fan, normal load, 16 minutes: 43.3 to 46.3 °C, average
-  44.7 °C.
+## Phase 1: minimal working on Fedora 45 — in progress
 
-Open questions for the owner:
+Done on the workstation:
 
-1. Approve the base image (D4: `python:3.12-slim` with the wheel)?
-2. Approve D5, D6, D8 details, D9 and D10?
-3. Metrics on this Pi: leave `--node-exporter` off, since no node-exporter is
-   installed (D12)?
-4. Approve the wiring: red → pin 4, black → pin 6, blue → pin 12.
+- `Containerfile` (base image by digest, lgpio wheel by hash); `Dockerfile`
+  is a symlink to it and builds too.
+- Two `--no-cache` builds for `linux/arm64` give the same Python (3.12.16),
+  the same packages and the same `_lgpio` binary; image size 159 MB.
+- `import lgpio` and `fan.py --help` work in the aarch64 image.
+- `tools/pwm_probe.py`: the measurement script for the Pi. It is piped into a
+  container over ssh, so nothing is installed on the host.
 
-## Phase 1: minimal working on Fedora 45 — not started
+Fan connected by the owner on 2026-12-30 (pins 4, 6, 12), with the Pi
+running. Read at 21:05 with the line still released: 38.5 to 40.4 °C, about
+5 °C below the baseline. That suggests the fan runs with a released line; to
+be confirmed by the owner's observation.
 
-Next step after approval: write `Containerfile` for the approved base image,
-build for aarch64, test `import lgpio` and `fan.py --help` on the
-workstation. Then ask the owner to connect the fan, and ask approval for the
-first test on the Pi.
+Waiting for: the owner's approval to load the image on the Pi and run the
+test containers.
 
-Measurements to record: reaction to unchanged `fan.py --verbose`; fan at 0 %,
-100 % and released line; usable frequencies and start-up duty; CPU use at
-10 kHz and lower.
+Next steps on the Pi, in this order:
 
-Throw-away images from phase 0 on the workstation: `localhost/fantest-a`,
-`fantest-b2`, `fantest-b3` (may be removed).
+1. `podman save localhost/fan-p1-1 | ssh … podman load`.
+2. `pwm_probe.py states`: released, 100 %, 0 %, released. Owner reports what
+   the fan does in each step.
+3. Unchanged `fan.py --verbose`.
+4. `pwm_probe.py freqs 10000 1000 100 50 25`: CPU use and whether the speed
+   differs from full.
+5. `pwm_probe.py start FREQ 10 20 30 40 50` at the best frequency.
+6. Remove the test image from the Pi unless agreed otherwise.
+
+Throw-away images on the workstation: `localhost/fantest-a`, `fantest-b2`,
+`fantest-b3`, `fan-p1-2`, `fan-p1-df` (may be removed); `fan-p1-1` is the
+image for the Pi test.
 
 ## Phase 2: the script — not started
 
