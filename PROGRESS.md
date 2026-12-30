@@ -9,8 +9,13 @@ Branch: `modernize-fedora45` (not pushed).
 
 ## Standing rules (short)
 
-- Any change on the Pi needs the owner's explicit approval, per action.
-  Reading is allowed.
+- Tests of this service on the Pi (test containers, measurements, loading a
+  test image) need no approval per action: the owner said on 2026-12-30 "test
+  everything yourself, I do not want to keep approving". Interpretation, not
+  the owner's words: rebooting, other services, the device tree, package
+  updates and anything outside this service still need explicit approval.
+- The fan is in the attic and cannot be seen or heard. Judge it by the CPU
+  temperature; do not ask the owner to observe it.
 - No push, tag, release or image publication without approval.
 - Physical work is done by the owner.
 - Abort a test above 75 °C with the fan at full speed.
