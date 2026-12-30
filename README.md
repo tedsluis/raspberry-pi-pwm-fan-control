@@ -1,239 +1,347 @@
-# Raspberry pi PWM fan control
+# Raspberry Pi PWM fan control
 
-High lights:
+Controls a fan on a Raspberry Pi from the CPU temperature: off when the Pi is
+cool, faster as it gets hotter. A small Python script,
+[fan.py](fan.py), drives the fan's control lead with software PWM through the
+GPIO character device (`/dev/gpiochipN`), using the
+[lgpio](https://github.com/joan2937/lg) module. It runs in a container as a
+systemd service.
 
-* Dynamic PWM fan speed control for raspberry, based on cpu temperature.
-* a python script [fan.py](https://github.com/tedsluis/raspberry-pi-pwm-fan-control/blob/main/fan.py), using python module [lgpio](https://github.com/joan2937/lg/) for PWM.
-* Support for Fedora 32/33 and other linux distros the uses a new linux kernel.
-* Support for kernels that does not use the lagecy interface /sys/class/gpio anymore.
-* Uses Python modules which provide functionality via the /dev/gpiochip interface.
-* Easy to setup, running in a container using podman or docker.
-* Runs on raspberry 32bit and 64bit, tested on raspberry 2B, 3B+ and 4B (4GB/8GB model)
+Highlights:
 
-Since the raspberry pi 4 was released, a fan to cool down the board became more common. I tried lots of fans and they all make some noice. If you have a couple of raspberries, all these fans will produce to much noice. In such a case it is very usefull to dynamicly control the fan speed, so it will cool faster when the cpu gets hotter and (most important) slow down when it is not needed.
+* No device-tree overlay and no legacy `/sys/class/gpio`: it works on a
+  standard Fedora installation.
+* Fails safe: whenever the script stops, crashes, is killed or cannot read
+  the temperature, the fan runs.
+* A 159 MB container image for aarch64 on
+  `ghcr.io/tedsluis/raspberry-pi-pwm-fan-control`.
+* Optional metrics for the Prometheus node-exporter.
 
-To do so you can use a cooling fan with PWM ([Pulse Width Modulation](https://en.wikipedia.org/wiki/Pulse-width_modulation)) support. The official raspberry pi fan has PWM support. It has 3 pins:
+The script was originally based on
+<https://github.com/DriftKingTW/Raspberry-Pi-PWM-Fan-Control>; it now uses
+lgpio so that it works with the character device interface of current
+kernels.
 
-* red: +5V
-* black: GND
-* blue: PWM
+## Supported platform
 
-The [official raspberry fan](https://www.raspberrypi.org/products/raspberry-pi-4-case-fan/) adda ad0205dx-k59 (30mm x 30mm) mounted in a 3d printed holder so it fits like a 40mx40m fan.
-[![fan in holder raspberry](https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/images/fan-in-holder.png)](https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/images/fan-in-holder.png)
-[![fan and holder raspberry](https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/images/fan-and-holder.png)](https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/images/fan-and-holder.png)
+Tested on a **Raspberry Pi 4B with Fedora 45 (aarch64)**, Podman 6 and the
+official Raspberry Pi 4 Case Fan. Other Pi models with a 40-pin header and
+other distributions with Podman or Docker are expected to work, but are not
+tested. Version 1 was tested on the Pi 2B, 3B+ and 4B.
 
-PWM uses the width of the pulses to control the average voltage. Small pulses reduces the duty-cycle. Width pulses increases the duty-cycle.
+The **Raspberry Pi 5** has its own four-pin fan connector that is controlled
+by the firmware and the kernel. Use that instead; this project is not meant
+for it.
+
+## The fan and the wiring
+
+A fan that can be controlled has a third lead next to 5 V and ground. The
+[official Raspberry Pi 4 Case Fan](https://www.raspberrypi.com/products/raspberry-pi-4-case-fan/)
+has three leads:
+
+| Lead | Function | Physical pin |
+|---|---|---|
+| Red | 5 V | 4 |
+| Black | Ground | 6 |
+| Blue | Control | 12 (GPIO 18) |
+
+```
+        3V3  (1) (2)  5V
+      GPIO2  (3) (4)  5V      <- red
+      GPIO3  (5) (6)  GND     <- black
+      GPIO4  (7) (8)  GPIO14     (serial console, leave free)
+        GND  (9) (10) GPIO15     (serial console, leave free)
+     GPIO17 (11) (12) GPIO18  <- blue
+```
+
+Raspberry Pi OS uses GPIO 14 (pin 8) for this fan. That pin is the serial
+console on Fedora, so this project uses GPIO 18. Any free GPIO works, because
+the PWM signal is made in software; set it with `--pwm-gpio`.
+
+> **Warning.** The GPIO pins work at 3.3 V and are not 5 V tolerant. Never
+> connect the 5 V lead, or a tachometer lead that is pulled up to 5 V, to a
+> GPIO pin: it can destroy the Pi. Connect the fan with the Pi switched off
+> and check the pins twice.
+
+The official fan (ADDA AD0205DX-K59, 30 mm) in a 3D-printed holder, so that
+it fits like a 40 mm fan:
+
+[![fan in holder raspberry](images/fan-in-holder.png)](images/fan-in-holder.png)
+[![fan and holder raspberry](images/fan-and-holder.png)](images/fan-and-holder.png)
+
+### How the control works
+
+PWM ([pulse-width modulation](https://en.wikipedia.org/wiki/Pulse-width_modulation))
+switches the control lead on and off quickly. The share of the time it is on
+is the duty cycle:
+
 ```
                   ----------        ----------
-                  |        |        |        |
-                  |        |        |        |
-                  |        |        |        |
                   |        |        |        |
          ----------        ----------        ----------
 
                   <--------><------->
-                     T on     T off
-
+                     T on     T off              duty cycle = T on / T x 100 %
                   <----------------->
-                          T 
-```
-The duty-cycle can be calculated using:
-```
-    T on
-   ---- x 100%
-     T
+                          T
 ```
 
-The PWM (hardware controlled) signal can be generated on GPIO 12/13/18/19. However there are only two channels, so only two different PWM streams can be generated at a time. GPIO 12/18 are on one channel, GPIO 13/19 on the other. More info: https://www.raspberrypi.org/documentation/usage/gpio/
+For the official Case Fan a high level means on and a low level means off.
+Measured on a Pi 4B (see [docs/measurements.md](docs/measurements.md)):
 
-Note: Unlike Raspios, several Linux distros, like Fedora 32+, are already compiled without the legacy interface, so there’s no /sys/class/gpio on the system. Common gpio python modules like RPi.GPIO won't work anymore. This repo uses the new character device interface /dev/gpiochipN provided by the upstream kernel. This is the current way of interacting with GPIO.
+| Frequency | CPU use of the script | Remark |
+|---|---|---|
+| 10000 Hz | 27 % of one core | does not cool below about 40 % duty |
+| 1000 Hz | 4.7 % | |
+| 100 Hz | 0.8 % | cooling follows the duty; **recommended** |
+| 25 Hz | 0.4 % | |
 
-The fan.py script in this repo was original created by https://github.com/DriftKingTW/Raspberry-Pi-PWM-Fan-Control, but it now uses a different python module, which are capable of using the new /dev/gpiochipN interface in the Linux kernel. It runs in a container, so it can run on any raspberry pi Linux distro with Podman or Docker. 
+The default of `--pwm-freq` is still 10000, as in version 1, which suits
+four-wire PC fans such as Noctua's. For the official Case Fan use
+`--pwm-freq=100` and `--fan-low=40`: it starts reliably from standstill at
+40 %.
 
-[Podman](https://podman.io/) and Docker are interchangeable. Every where you see 'podman' or 'docker', you can use the other. They have exactly the same command line parameters. However, Podman is more save and does not need a daemon. Read [here](https://podman.io/whatis.html) why you should use Podman over Docker.
+## Installation
 
-## build container image
+All commands run as root.
 
-Build a container image that includes:
-
-* gpiod cli
-* gpiod python module
-* lgpio & rgpio python modules
-* [fan.py]9https://github.com/tedsluis/raspberry-pi-pwm-fan-control/blob/main/fan.py), the python script that will control the fan speed (it only needs the lgpio python module).
+### As a systemd service (Quadlet)
 
 ```
-# git clone https://github.com/tedsluis/raspberry-pi-pwm-fan-control.git
-# cd raspberry-pi-pwm-fan-control
-# sudo podman build --tag gpio .
-
-# sudo podman images
-REPOSITORY                         TAG     IMAGE ID      CREATED       SIZE
-localhost/gpio                     latest  62f18d7517ca  6 hours ago   926 MB
-``` 
-
-## run container
-
-### run container with fan.py 
-```
-# sudo podman run -it --rm --name gpioexperiment \
-                           --device=/dev/gpiochip0 \
-                           localhost/gpio \
-                           /usr/bin/python3 /src/fan.py \
-                           --verbose
-                                                                                                                                                                                                                                              
-MIN_TEMP: 40                    
-MAX_TEMP: 60                    
-FAN_LOW: 20                     
-FAN_HIGH: 100                   
-WAIT_TIME: 10                   
-PWM_GPIO_NR: 18                 
-PWM_FREQ: 10000                 
-VERBOSE: 1                                                                                                                                                                                                                                    
-NODE_EXPORTER: 0
-                                                           
-fan speed:  60     temp:  50.147
-fan speed:  60     temp:  49.66 
-fan speed:  56     temp:  49.173
-fan speed:  60     temp:  50.147
-fan speed:  64     temp:  50.634   
+curl -o /etc/containers/systemd/raspberryfan.container \
+    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/raspberryfan.container
+podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0
+systemctl daemon-reload
+systemctl start raspberryfan.service
+systemctl status raspberryfan.service
+journalctl -u raspberryfan.service
 ```
 
-### run container interactive
-```
-# sudo podman run -it --rm --name gpioexperiment --device=/dev/gpiochip0 localhost/gpio /bin/bash
+[raspberryfan.container](raspberryfan.container) contains the settings for
+the official Case Fan on GPIO 18; edit the `Exec=` lines for another fan or
+other temperatures. The service starts at boot, does not wait for the
+network, and is restarted by systemd when it fails. The container has a
+read-only file system, no capabilities, no network, and only the one GPIO
+device.
 
-[root@074737ba6639 /]# /src/fan.py --help
+On a host with SELinux in enforcing mode, containers need permission to use
+host devices:
 
-fan.py [--min-temp=40] [--max-temp=70] [--fan-low=20] [--fan-high=100] [--wait-time=1] 
-       [--pwm-gpio=18] [--pwm-freq=10000] [--node-exporter] [-v|--verbose] [-h|--help]
 ```
-
-### run container with node-exporter
-run container with fan.py and node-exporter metrics (text file collector) for prometheus as a daemon (non interactive):
-```
-# sudo mkdir /var/lib/node_exporter
-# sudo podman run -d --rm --name raspberryfan \
-                          -v /var/lib/node_exporter:/var/lib/node_exporter:z \
-                          --device=/dev/gpiochip0 \
-                          localhost/gpio \
-                          /usr/bin/python3 /src/fan.py \
-                          --node-exporter
-```
-note: be sure you have node exporter installed. Metrics will be written in /var/lib/node_exporter
-
-### run container using systemd
-note: remove the node-exporter lines from '[raspberryfan.service](https://github.com/tedsluis/raspberry-pi-pwm-fan-control/blob/main/raspberryfan.service)' if not needed.
-```
-# sudo cp raspberryfan.service /etc/systemd/system/raspberryfan.service
-# sudo mkdir /var/lib/node-exporter
-# sudo systemctl enable raspberryfan.service
-# sudo systemctl start raspberryfan.service
-# sudo systemctl status raspberryfan.service
-```
-view node-exporter metrics:
-```
-# sudo tail -f /var/lib/node_exporter/fan-metrics.prom
+setsebool -P container_use_devices on
 ```
 
-## Fan metrics using node-exporter, prometheus and grafana
+### Try it by hand
 
-When the --node-exporter parameter is used, the fan.py script writes the following metrics every interval in /var/lib/node_exporter/fan-metrics.prom:
 ```
-# sudo tail -f  /var/lib/node_exporter/fan-metrics.prom 
-raspberry_fan_speed  68.0
-raspberry_fan_temp  52.095
-raspberry_fan_min_temp  40
-raspberry_fan_max_temp  60
-raspberry_fan_fan_low  20
-raspberry_fan_fan_high  100
-raspberry_fan_wait_time  10
-raspberry_fan_pwm_gpio  18
-raspberry_fan_freq  10000
-```
-This file is picked up bij [node-exporter textfile collector](https://github.com/prometheus/node_exporter) and send to prometheus. Using Grafana I created this graph:
-[![fan speed graph raspberry](https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/images/fan-speed-temp.png)](https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/images/fan-speed-temp.png)
-The fan speed follows the cpu temperature. The fan keeps the cpu below 65 celcius, while it was under full load.
+podman run -it --rm --device=/dev/gpiochip0 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0 \
+    /usr/bin/python3 /src/fan.py --pwm-freq=100 --fan-low=40 --verbose
 
-## lgpio & rgpio
-
-I came across the [lgpio](https://github.com/joan2937/lg) python module and I found exactly what I needed to control the raspberry fan: [tx_pwm](http://abyz.me.uk/lg/py_lgpio.html#tx_pwm)
-
-* lgpio allows control of a local Pi's GPIO, i.e. it is like RPi.GPIO and RPIO.GPIO. It is auto-generated from a C library using SWIG.
-* rgpio allows control of local and remote Pi's GPIO, i.e. it is like pigpio. Like pigpio it also uses a client server module.
-
-* https://github.com/joan2937/lg
-* http://abyz.me.uk/lg/py_lgpio.html
-
-### lgpio python
-
-import lgpio
-
-This module was very usefull to control the raspberry fan:
-```
-tx_pwm(handle, gpio, pwm_frequency, pwm_duty_cycle, pulse_offset=0, pulse_cycles=0)
-This starts software timed PWM on an output GPIO.
-
-Parameters
-
-         handle:= >= 0 (as returned by gpiochip_open).
-           gpio:= the GPIO to be pulsed.
-  pwm_frequency:= PWM frequency in Hz (0=off, 0.1-10000).
- pwm_duty_cycle:= PWM duty cycle in % (0-100).
-  pulse_offset:= offset from nominal pulse start position.
-  pulse_cycles:= the number of cycles to be sent, 0 for infinite.
-
-
-If OK returns the number of entries left in the PWM queue for the GPIO.
-
-On failure returns a negative error code.
-
-Each successful call to this function consumes one PWM queue entry.
-
-pulse_cycles cycles are transmitted (0 means infinite).
-
-PWM is characterised by two values, its frequency (number of cycles per second) and its dutycycle (percentage of high time per cycle).
-
-pulse_offset is a microsecond offset from the natural start of the pulse cycle.
-
-For instance if the PWM frequency is 10 Hz the natural start of each cycle is at seconds 0, then 0.1, 0.2, 0.3 etc. In this case if the offset is 20000 microseconds the cycle will start at seconds 0.02, 0.12, 0.22, 0.32 etc.
-
-Another PWM command may be issued to the GPIO before the last has finished.
-
-If the last pulse had infinite cycles then it will be replaced by the new settings at the end of the current cycle. Otherwise it will be replaced by the new settings when all its cycles are complete.
-
-Multiple pulse settings may be queued in this way.
+INFO fan.py 2.0.0: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 pull-up=on node-exporter=off
+INFO using GPIO chip 0 (pinctrl-bcm2711)
+DEBUG fan speed: 40  temp: 40.407
+DEBUG fan speed: 43  temp: 40.894
 ```
 
-## gpiod
+Stop with Ctrl-C; the fan then runs at full speed.
 
-Not needed for the fan.py script, nevertheless intresting to experiment with, since it supports the new character device interface /dev/gpiochipN in the linux kernel. 
-It is part of the linux kernel, but it does not support PWM.
+Podman and Docker are interchangeable here: replace `podman` by `docker`.
 
-* https://git.kernel.org/pub/scm/libs/libgpiod/libgpiod.git/tree/README
-* https://fedoramagazine.org/turnon-led-fedora-iot/
+### Build the image yourself
 
-### gpiod cli
 ```
-* gpiodetect - list all gpiochips present on the system, their names, labels
-               and number of GPIO lines
-
-* gpioinfo   - list all lines of specified gpiochips, their names, consumers,
-               direction, active state and additional flags
-
-* gpioget    - read values of specified GPIO lines
-
-* gpioset    - set values of specified GPIO lines, potentially keep the lines
-               exported and wait until timeout, user input or signal
-
-* gpiofind   - find the gpiochip name and line offset given the line name
-
-* gpiomon    - wait for events on GPIO lines, specify which events to watch,
-               how many events to process before exiting or if the events
-               should be reported to the console
+git clone https://github.com/tedsluis/raspberry-pi-pwm-fan-control.git
+cd raspberry-pi-pwm-fan-control
+podman build --tag raspberry-pi-pwm-fan-control .
 ```
-### gpiod python
 
-import gpiod
+On another architecture add `--platform linux/arm64` (needs
+`qemu-user-static`). Then use `localhost/raspberry-pi-pwm-fan-control` as the
+image.
 
+### Without a container
 
+`fan.py` is a single file. It needs Python 3.10 to 3.12 and lgpio; there is
+no lgpio wheel for newer Python versions.
 
+```
+python3.12 -m venv /opt/fan
+/opt/fan/bin/pip install --require-hashes -r requirements.txt
+/opt/fan/bin/python fan.py --pwm-freq=100 --fan-low=40 --verbose
+```
+
+## Options
+
+```
+fan.py [--min-temp C] [--max-temp C] [--fan-low PCT] [--fan-high PCT]
+       [--wait-time SEC] [--pwm-gpio N] [--pwm-freq HZ] [--node-exporter]
+       [-v|--verbose] [--hysteresis C] [--kick-time SEC] [--gpio-chip N]
+       [--no-pull-up] [--temp-file PATH] [--metrics-file PATH]
+       [--version] [-h|--help]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--min-temp` | 40 | Temperature (°C) at which the fan starts, at `--fan-low`. |
+| `--max-temp` | 60 | Temperature at which the fan reaches `--fan-high`. Above it the fan runs at 100 %. |
+| `--fan-low` | 20 | Duty cycle (%) at `--min-temp`. |
+| `--fan-high` | 100 | Duty cycle (%) at `--max-temp`. |
+| `--wait-time` | 1 | Seconds between two readings. |
+| `--pwm-gpio` | 18 | GPIO (BCM number) of the control lead. |
+| `--pwm-freq` | 10000 | PWM frequency in Hz, 0.1 to 10000. |
+| `--node-exporter` | off | Write metrics for the node-exporter textfile collector. |
+| `-v`, `--verbose` | off | Log every reading. |
+| `--hysteresis` | 2 | A running fan stops only below `--min-temp` minus this value. 0 gives the behaviour of version 1. |
+| `--kick-time` | 0 | Seconds at 100 % when the fan starts from standstill, for fans that do not start at a low duty. 0 disables it. |
+| `--gpio-chip` | by label | Number of the GPIO chip. By default the chip labelled `pinctrl-bcm2711` or `pinctrl-bcm2835` is used, with chip 0 as the fallback. |
+| `--no-pull-up` | | Do not enable the internal pull-up on the control line. |
+| `--temp-file` | `/sys/class/thermal/thermal_zone0/temp` | File with the temperature in millidegrees. |
+| `--metrics-file` | `/var/lib/node_exporter/fan-metrics.prom` | Metrics file for `--node-exporter`. |
+
+Between `--min-temp` and `--max-temp` the duty rises in steps of one degree
+from `--fan-low` to `--fan-high`. The fan is set again only when the duty
+changes.
+
+The options and defaults of version 1 are unchanged, so an existing command
+line keeps working. The differences are listed in
+[CHANGELOG.md](CHANGELOG.md).
+
+## Failing safe
+
+The fan runs in every situation in which the script does not control it:
+
+* **Stop** (`systemctl stop`, `podman stop`, Ctrl-C): the script sets 100 %
+  and exits with status 0.
+* **Error** in the script or in lgpio: 100 %, exit status 1, and systemd
+  starts it again.
+* **Unreadable temperature**: 100 % for as long as it lasts.
+* **Killed** (SIGKILL, out of memory, a crash of the container): the control
+  line is released. The script enables the Pi's internal pull-up on the line
+  when it starts, and that setting stays, so a released line is high and the
+  fan runs.
+
+Without the pull-up the official Case Fan keeps its last state when the line
+is released, which can be "off". Use `--no-pull-up` only for a fan with a
+different input.
+
+Between a reboot and the start of the service the pin has its default
+pull-down again. The official fan runs in that state when it has just been
+powered, but nothing guarantees it.
+
+## Metrics
+
+With `--node-exporter` the script writes these metrics after every reading
+to `/var/lib/node_exporter/fan-metrics.prom`, for the
+[textfile collector](https://github.com/prometheus/node_exporter#textfile-collector)
+of node-exporter:
+
+```
+# HELP raspberry_fan_speed Fan duty cycle in percent.
+# TYPE raspberry_fan_speed gauge
+raspberry_fan_speed 68
+# HELP raspberry_fan_temp CPU temperature in degrees Celsius.
+# TYPE raspberry_fan_temp gauge
+raspberry_fan_temp 52.095
+raspberry_fan_min_temp 40
+raspberry_fan_max_temp 60
+raspberry_fan_fan_low 20
+raspberry_fan_fan_high 100
+raspberry_fan_wait_time 10
+raspberry_fan_pwm_gpio 18
+raspberry_fan_freq 10000
+```
+
+(The `# HELP` and `# TYPE` lines of the other metrics are left out here.)
+The file is replaced atomically, so the collector never reads half a file.
+When the temperature cannot be read, `raspberry_fan_temp` is `NaN`.
+
+Create the directory on the host, mount it in the container and point
+node-exporter to it:
+
+```
+mkdir /var/lib/node_exporter
+podman run -d --rm --name raspberryfan \
+    -v /var/lib/node_exporter:/var/lib/node_exporter:Z \
+    --device=/dev/gpiochip0 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0 \
+    /usr/bin/python3 /src/fan.py --node-exporter --pwm-freq=100 --fan-low=40
+
+node_exporter --collector.textfile.directory=/var/lib/node_exporter
+```
+
+In the Quadlet, enable the `Volume=` line and add `--node-exporter` to
+`Exec=`. A graph made with Prometheus and Grafana:
+
+[![fan speed graph raspberry](images/fan-speed-temp.png)](images/fan-speed-temp.png)
+
+The fan speed follows the CPU temperature. In this graph the fan keeps the
+CPU below 65 °C under full load.
+
+## Troubleshooting
+
+**The fan does not run, or always runs at full speed.**
+Check the wiring first. Run the script with `--verbose` and look at the duty
+it sets. If the duty changes but the fan does not, lower the frequency
+(`--pwm-freq=100`) and raise `--fan-low`; many fans do not start below a
+certain duty, and `--kick-time=1` helps those. The official Case Fan does not
+cool at 10 kHz below about 40 %. A fan with only two leads cannot be
+controlled this way.
+
+**`cannot control the fan: 'can not open gpiochip'`.**
+The container has no GPIO device. Pass it with `--device=/dev/gpiochip0`
+(`AddDevice=` in the Quadlet).
+
+**`no GPIO chip with a known label found, trying chip 0`, or the wrong pins
+react.**
+The chip numbers are not guaranteed. List the chips on the host with
+`gpiodetect` (package `libgpiod-utils`); the header pins are on the chip
+labelled `pinctrl-bcm2711` (Pi 4) or `pinctrl-bcm2835`. Pass that device to
+the container, and force the number with `--gpio-chip` if needed.
+
+**`'GPIO busy'`.**
+Another program or a device-tree overlay uses the line. `gpioinfo` shows the
+consumer. Choose another line with `--pwm-gpio`, or remove the overlay.
+
+**Permission denied on `/dev/gpiochip0` with SELinux enforcing.**
+Look for the denial with `ausearch -m avc -ts recent`. Allow containers to
+use devices with `setsebool -P container_use_devices on`. Do not switch
+SELinux off. The container must run as root (rootful Podman): the device
+belongs to root.
+
+**The script uses a lot of CPU.**
+Software PWM costs CPU time in proportion to the frequency: 27 % of one core
+at 10 kHz on a Pi 4B, under 1 % at 100 Hz. Lower `--pwm-freq`.
+
+**The fan switches on and off all the time.**
+The idle temperature is close to `--min-temp`. Raise `--hysteresis`, or
+choose a `--min-temp` further from the idle temperature.
+
+## Development
+
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/ruff format --check . && .venv/bin/ruff check .
+.venv/bin/python -m pytest
+```
+
+The tests use a fake lgpio module and a fake temperature file; no hardware is
+needed. [tools/pwm_probe.py](tools/pwm_probe.py) is the script that was used
+for the measurements on a real Pi. Design decisions and their reasons are in
+[docs/decisions.md](docs/decisions.md).
+
+A version tag (`v2.0.0`) makes the CI workflow publish the image to GHCR,
+after lint, tests and a smoke test on an arm64 runner.
+
+## Links
+
+* lgpio: <https://github.com/joan2937/lg>, documentation of
+  [`tx_pwm`](http://abyz.me.uk/lg/py_lgpio.html#tx_pwm)
+* libgpiod, the tools `gpiodetect` and `gpioinfo`:
+  <https://git.kernel.org/pub/scm/libs/libgpiod/libgpiod.git/about/>
+* The original script: <https://github.com/DriftKingTW/Raspberry-Pi-PWM-Fan-Control>
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).

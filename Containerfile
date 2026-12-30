@@ -8,7 +8,7 @@ FROM docker.io/library/python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631
 LABEL org.opencontainers.image.title="raspberry-pi-pwm-fan-control" \
       org.opencontainers.image.description="Fan control for the Raspberry Pi with software PWM, based on the CPU temperature" \
       org.opencontainers.image.source="https://github.com/tedsluis/raspberry-pi-pwm-fan-control" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later"
+      org.opencontainers.image.licenses="GPL-3.0-only"
 
 # The root file system may be read-only, and logs must not sit in a buffer.
 ENV PYTHONDONTWRITEBYTECODE=1 \
