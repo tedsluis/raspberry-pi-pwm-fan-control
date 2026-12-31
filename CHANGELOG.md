@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 — unreleased
+## 2.0.0 — 2026-12-31
 
 Version 2 makes the project work again on a current system (tested on a
 Raspberry Pi 4B with Fedora 45, aarch64) and makes it fail safe. The
