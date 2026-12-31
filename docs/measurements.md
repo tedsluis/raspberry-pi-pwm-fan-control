@@ -138,3 +138,21 @@ that from happening every reading.
 The container runs as root inside its own namespaces because
 `/dev/gpiochip0` is `root:root` with mode `0600`. A non-root user would need
 a udev rule on the host; that is not done.
+
+## 8. The service rolled out by Materia (2026-12-31)
+
+Image `ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0` by digest,
+Quadlet from the component `fan` in `raspberry-fedora-piaware`. SELinux
+enforcing, no AVC denials. Container: no capabilities, read-only root, no
+network, `container_t`, only `/dev/gpiochip0`.
+
+| Case | Result |
+|---|---|
+| First start by Materia (04:32 CET) | Image pulled, unit active, `fan off at 37.0 degrees` |
+| `podman kill --signal KILL` | Exit 137, pull-up still on pin 18, unit active again within 14 s (`NRestarts=1`) |
+| `systemctl stop` | 0.67 s, `received SIGTERM`, `stopped; fan at 100 %`, result `success` |
+| Stopped for 2.5 minutes | Temperature fell from 38.9 to 35.0 degrees: the fan runs |
+| `systemctl start` | Active, `fan off at 37.0 degrees` |
+
+The four ADS-B containers stayed up and healthy throughout; no failed units.
+
