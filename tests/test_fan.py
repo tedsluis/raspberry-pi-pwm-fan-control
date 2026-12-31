@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import signal
+import tempfile
 import threading
 from pathlib import Path
 
@@ -526,3 +527,29 @@ def test_verbose_logs_every_reading(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "fan speed: 40  temp: 45.000" in out
     assert "min-temp=40 max-temp=60" in out
+
+
+def test_first_reading_is_logged_with_the_duty(tmp_path, caplog):
+    caplog.set_level("INFO")
+    run_loop(tmp_path, [45, 45])
+    messages = [record.message for record in caplog.records]
+    assert sum("first reading 45.0 degrees: fan at 40 %" in m for m in messages) == 1
+    assert not any(m.startswith("fan on at") for m in messages)
+
+
+def test_transitions_after_the_first_reading_are_logged(tmp_path, caplog):
+    caplog.set_level("INFO")
+    run_loop(tmp_path, [30, 45, 30])
+    messages = [record.message for record in caplog.records]
+    assert any("first reading 30.0 degrees: fan at 0 %" in m for m in messages)
+    assert any(m == "fan on at 45.0 degrees" for m in messages)
+    assert any(m == "fan off at 30.0 degrees" for m in messages)
+
+
+def test_work_dir_for_lgpio_is_set_but_not_overridden(monkeypatch):
+    monkeypatch.delenv("LG_WD", raising=False)
+    fan.use_writable_work_dir()
+    assert os.environ["LG_WD"] == tempfile.gettempdir()
+    monkeypatch.setenv("LG_WD", "/somewhere")
+    fan.use_writable_work_dir()
+    assert os.environ["LG_WD"] == "/somewhere"

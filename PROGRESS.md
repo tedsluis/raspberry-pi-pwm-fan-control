@@ -108,14 +108,12 @@ raspberryfan.service -p NRestarts -p ActiveEnterTimestamp`, the journal of
 the unit (errors, number of on/off transitions), CPU use of the container,
 and whether the four ADS-B containers kept running.
 
-Known cosmetic issue: at every start lgpio logs `xCreatePipe: Can't set
-permissions ... Read-only file system`, because it creates its notification
-pipe in the working directory `/`. Harmless (notifications are not used).
-Fix in a next version: set `LG_WD` to a tmpfs directory.
-
-Second small gap: when the service starts above `--min-temp`, the fan goes
-from the initial 100 % to the computed duty without an INFO line, because
-only on/off transitions are logged. A line with the first duty would help.
+Version 2.0.1 (2026-12-31) fixes two small things found during the rollout:
+lgpio's `xCreatePipe ... Read-only file system` warning at every start
+(`LG_WD` now points at the temporary directory) and the missing log line
+when the service starts above `--min-temp` (the first reading is logged with
+its fan speed). Rolling it out restarts the service, so the 24-hour run
+starts again at that moment; the new start time is noted above.
 
 ## State of the Pi
 
