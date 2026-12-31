@@ -61,44 +61,59 @@ Robustness findings and their tests:
 
 SIGKILL cannot be tested without hardware; it was measured on the Pi.
 
-## Phase 3: service and test on the Pi — partly done, blocked on publication
+## Phase 3: service and test on the Pi — done except reboot and load test
 
-Done: `raspberryfan.container` (Quadlet) replaces `raspberryfan.service`;
-the hardened settings were tested on the Pi in a temporary container.
+Done (2026-12-31):
 
-To do, after the image is published:
+- `raspberryfan.container` (Quadlet) replaces `raspberryfan.service`.
+- Component `fan` in `raspberry-fedora-piaware` (pull request #29 there),
+  image `2.0.0` pinned by digest, only on the host
+  `raspberry-fedora-piaware`. Materia rolled it out at 04:32 CET.
+- On the real service: killed container restarted by systemd, clean stop in
+  0.7 s, fan at full speed while stopped. See `docs/measurements.md`,
+  section 8.
 
-1. Component `fan` in `raspberry-fedora-piaware` (work in a git worktree
-   from `origin/main`; that checkout is on another branch), image by digest,
-   only on the host `raspberry-fedora-piaware`, not on the CI hosts. Follow
-   that repository's `CLAUDE.md`: pull request to the protected `main`.
-2. After Materia has rolled it out: show start, clean stop, restart after a
-   killed container, and fail-safe in each case, with log output.
-3. Reboot test: ask the owner. Check afterwards: unit active, fan state
+To do:
+
+1. Reboot test: ask the owner. Check afterwards: unit active, fan state
    between boot and service start (temperature), pull-up configured.
-4. Load test of ten minutes with `stress-ng` in a container; the owner picks
+2. Load test of ten minutes with `stress-ng` in a container; the owner picks
    the moment.
 
-## Phase 4: hardening and packaging — prepared, waiting for approval to push
+## Phase 4: hardening and packaging — done
 
-Done locally: read-only root, no capabilities, no new privileges, no
-network; `.github/workflows/ci.yml` (lint, tests, arm64 build and smoke
-test, publication on a `v*` tag); `renovate.json`. Image 159 MB (was 926 MB).
+Read-only root, no capabilities, no new privileges, no network;
+`.github/workflows/ci.yml` (lint, tests, arm64 build and smoke test,
+publication on a `v*` tag); `renovate.json`. Image 159 MB (was 926 MB).
 Non-root is not possible without a udev rule on the host
 (`/dev/gpiochip0` is `root:root 0600`).
 
-Waiting for the owner: approval to push the branch, run CI, merge, tag
-`v2.0.0` and publish. The GHCR package must be public for the Pi to pull it;
-the owner may have to set that in the package settings. Renovate needs
-access to this repository (GitHub app settings).
+Pull request #6 merged, tag `v2.0.0`, image published on GHCR as
+`ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0`
+(`sha256:771b6dad3fce76fd0d0961521835d577c6d4591875bd3adba4137bc341e10220`),
+public. Pull requests #4 and #5 and issue #3 closed with an explanation.
 
-## Phase 5: documentation and handover — partly done
+Open: Renovate needs access to this repository (GitHub app settings, owner).
 
-Done: `README.md` rewritten, `CHANGELOG.md` added (version 2.0.0 proposed).
-To do: 24-hour run after deployment (note the start time here), handover.
+## Phase 5: documentation and handover — 24-hour run in progress
+
+Done: `README.md` rewritten, `CHANGELOG.md` (2.0.0, 2026-12-31).
+
+24-hour run: started 2026-12-31 04:37 CET (last start of the service after
+the stop test). After 2027-01-01 04:37 CET collect: `systemctl show
+raspberryfan.service -p NRestarts -p ActiveEnterTimestamp`, the journal of
+the unit (errors, number of on/off transitions), CPU use of the container,
+and whether the four ADS-B containers kept running.
+
+Known cosmetic issue: at every start lgpio logs `xCreatePipe: Can't set
+permissions ... Read-only file system`, because it creates its notification
+pipe in the working directory `/`. Harmless (notifications are not used).
+Fix in a next version: set `LG_WD` to a tmpfs directory.
 
 ## State of the Pi
 
-No fan service yet. Image `localhost/fan-p3` is loaded for tests (remove
-when the published image is deployed). GPIO 18 is released with the pull-up
-configured, so the fan runs at full speed until a reboot.
+`raspberryfan.service` runs from `/etc/containers/systemd/fan/`, managed by
+Materia. The test image `localhost/fan-p3` is removed. Nothing else on the
+Pi was changed. Roll back: remove `"fan"` from the host in `MANIFEST.toml`
+of `raspberry-fedora-piaware` (pull request); with the service gone the
+pull-up keeps the fan at full speed until the next reboot.
