@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the tools
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --disable-pip-version-check -r requirements-dev.txt
+
+      - name: ruff
+        run: |
+          .venv/bin/ruff format --check .
+          .venv/bin/ruff check .
+
+      - name: pytest
+        run: .venv/bin/python -m pytest
+
+  image:
+    name: Image (arm64)
+    needs: test
+    # A native arm64 runner: no emulation, and the smoke test runs the same
+    # binaries as the Pi.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: podman build --tag "$IMAGE:ci" .
+
+      - name: Smoke test
+        run: |
+          podman run --rm "$IMAGE:ci" /usr/bin/python3 -c "import lgpio; print(lgpio.LGPIO_PY_VERSION)"
+          podman run --rm --read-only --cap-drop=all "$IMAGE:ci" /usr/bin/python3 /src/fan.py --help
+          podman run --rm "$IMAGE:ci" /usr/bin/python3 /src/fan.py --version
+          podman image inspect --format 'size: {{.Size}} bytes' "$IMAGE:ci"
+
+      - name: Check that the tag matches the version of fan.py
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(podman run --rm "$IMAGE:ci" /usr/bin/python3 /src/fan.py --version)"
+          test "$version" = "fan.py ${GITHUB_REF_NAME#v}"
+
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "$GITHUB_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          podman tag "$IMAGE:ci" "$IMAGE:$version" "$IMAGE:latest"
+          podman push --digestfile digest.txt "$IMAGE:$version"
+          podman push "$IMAGE:latest"
+          echo "Published \`$IMAGE:$version@$(cat digest.txt)\`" >> "$GITHUB_STEP_SUMMARY"

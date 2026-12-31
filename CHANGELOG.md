@@ -1,0 +1,68 @@
+# Changelog
+
+## 2.0.0 — 2026-12-31
+
+Version 2 makes the project work again on a current system (tested on a
+Raspberry Pi 4B with Fedora 45, aarch64) and makes it fail safe. The
+measurements behind the choices are in `docs/measurements.md`.
+
+### Changed behaviour
+
+- **The fan runs whenever the script does not control it.** On a stop
+  (SIGTERM, SIGINT), on an error and when the temperature cannot be read the
+  script sets 100 %. Version 1 set `--fan-low` on Ctrl-C and did nothing in
+  the other cases.
+- **The internal pull-up of the control line is enabled**, so that a released
+  line means "fan on", also after SIGKILL. `--no-pull-up` switches this off.
+- **Hysteresis of 2 °C by default**: a running fan stops only below
+  `--min-temp` minus 2. `--hysteresis=0` gives the old behaviour.
+- At start the fan runs at 100 % until the first reading, instead of
+  `--fan-low`.
+- The PWM signal is set only when the duty changes.
+- Options are validated; an invalid value ends with exit status 2 and a
+  message. `--min-temp`, `--max-temp`, `--fan-low`, `--fan-high`,
+  `--wait-time` and `--pwm-freq` now also accept decimals.
+- The output goes through `logging`: one line with the settings at start,
+  a line when the fan switches on or off, and every reading with
+  `--verbose`. The format of the lines changed.
+- The metrics file is replaced atomically and has `# HELP` and `# TYPE`
+  lines. The metric names and the path are unchanged; the temperature at
+  start is now the real one.
+- The help text gave 70 as the default of `--max-temp`; it is and was 60.
+
+### Added
+
+- `--hysteresis`, `--kick-time`, `--gpio-chip`, `--no-pull-up`,
+  `--temp-file`, `--metrics-file` and `--version`.
+- The GPIO chip is found by its label instead of always using chip 0.
+- `raspberryfan.container`, a Quadlet unit: no dependency on the network,
+  read-only root file system, no capabilities, only the GPIO device.
+- Tests (pytest, with a fake lgpio module), linting (ruff), a CI workflow
+  that publishes the image to GHCR on a version tag, and a Renovate
+  configuration.
+- `docs/` with the analysis, the decisions and the measurements.
+
+### Packaging
+
+- `Containerfile` on `python:3.12-slim` with the lgpio 0.2.2.0 wheel, both
+  pinned: 159 MB instead of 926 MB, aarch64 instead of 32-bit Fedora 36.
+  `Dockerfile` is a symlink to it.
+- The command `/usr/bin/python3 /src/fan.py …` of version 1 still works in
+  the new image.
+
+### Removed
+
+- `raspberryfan.service`; use `raspberryfan.container`.
+- The gpiod tools and the rgpio module in the image; `fan.py` never used
+  them.
+
+### Recommended settings for the official Raspberry Pi 4 Case Fan
+
+`--pwm-freq=100 --fan-low=40`. The default frequency stays 10000 Hz for
+compatibility, but at that frequency the script uses a quarter of a CPU core
+and this fan does not cool below about 40 % duty.
+
+## 1.x — 2021 and 2022
+
+The original version: `fan.py` with getopt, a Fedora-based image that built
+lg from source, and a systemd unit.

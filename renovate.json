@@ -1,0 +1,33 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "Europe/Amsterdam",
+  "schedule": ["* 1-2 * * 1"],
+  "packageRules": [
+    {
+      "description": "lgpio has wheels up to CPython 3.12 only: the Python minor version is raised by hand, see docs/decisions.md",
+      "matchPackageNames": ["python", "docker.io/library/python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "lgpio is pinned by hash and tested on hardware: update by hand",
+      "matchPackageNames": ["lgpio"],
+      "enabled": false
+    },
+    {
+      "description": "Runner image upgrades are done by hand",
+      "matchDatasources": ["github-runners"],
+      "enabled": false
+    },
+    {
+      "description": "Development tools and actions in one weekly PR",
+      "matchManagers": ["github-actions", "pip_requirements"],
+      "groupName": "ci dependencies"
+    }
+  ]
+}
