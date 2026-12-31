@@ -156,3 +156,21 @@ network, `container_t`, only `/dev/gpiochip0`.
 
 The four ADS-B containers stayed up and healthy throughout; no failed units.
 
+## 9. Reboot test (2026-12-31, 04:44 CET)
+
+`systemctl reboot`; ssh answered again about 70 s later.
+
+| What | Result |
+|---|---|
+| Boot time | 29.8 s (kernel 1.2, initrd 7.4, userspace 21.2) |
+| `raspberryfan.service` | Starting at 17.7 s, started at 19.9 s, script running at 21.0 s; `NRestarts=0` |
+| Pin 18 after the start | `input bias pull up, pin output` |
+| Temperature at first ssh login | 43.3 degrees, 45.8 a minute later while the ADS-B containers started (load 3.2) |
+| Next four minutes | Level of pin 18 high in 15 to 22 of 40 samples (PWM at 40 %); temperature fell to 39.4 to 40.4 degrees |
+| Container CPU | 0.9 % of one core |
+| Other | Four ADS-B containers up, no failed units, no AVC denials, SELinux enforcing |
+
+Not measured: what the fan does in the first 20 seconds, before the script
+claims the line. The line is then at the reset default (pull-down). With a
+start this early it has no visible effect on the temperature.
+

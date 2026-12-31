@@ -61,7 +61,7 @@ Robustness findings and their tests:
 
 SIGKILL cannot be tested without hardware; it was measured on the Pi.
 
-## Phase 3: service and test on the Pi — done except reboot and load test
+## Phase 3: service and test on the Pi — done except the load test
 
 Done (2026-12-31):
 
@@ -72,13 +72,17 @@ Done (2026-12-31):
 - On the real service: killed container restarted by systemd, clean stop in
   0.7 s, fan at full speed while stopped. See `docs/measurements.md`,
   section 8.
+- Reboot test (approved by the owner): service active 20 s after the kernel
+  started, pull-up set, fan controlled. See `docs/measurements.md`,
+  section 9.
 
 To do:
 
-1. Reboot test: ask the owner. Check afterwards: unit active, fan state
-   between boot and service start (temperature), pull-up configured.
-2. Load test of ten minutes with `stress-ng` in a container; the owner picks
+1. Load test of ten minutes with `stress-ng` in a container; the owner picks
    the moment.
+2. Record the fan component tests in `docs/STATUS.md` of
+   `raspberry-fedora-piaware` (its next step 7), together with the load test
+   and the 24-hour run.
 
 ## Phase 4: hardening and packaging — done
 
@@ -99,8 +103,8 @@ Open: Renovate needs access to this repository (GitHub app settings, owner).
 
 Done: `README.md` rewritten, `CHANGELOG.md` (2.0.0, 2026-12-31).
 
-24-hour run: started 2026-12-31 04:37 CET (last start of the service after
-the stop test). After 2027-01-01 04:37 CET collect: `systemctl show
+24-hour run: started 2026-12-31 04:45 CET (boot of the reboot test). After
+2027-01-01 04:45 CET collect: `systemctl show
 raspberryfan.service -p NRestarts -p ActiveEnterTimestamp`, the journal of
 the unit (errors, number of on/off transitions), CPU use of the container,
 and whether the four ADS-B containers kept running.
@@ -109,6 +113,10 @@ Known cosmetic issue: at every start lgpio logs `xCreatePipe: Can't set
 permissions ... Read-only file system`, because it creates its notification
 pipe in the working directory `/`. Harmless (notifications are not used).
 Fix in a next version: set `LG_WD` to a tmpfs directory.
+
+Second small gap: when the service starts above `--min-temp`, the fan goes
+from the initial 100 % to the computed duty without an INFO line, because
+only on/off transitions are logged. A line with the first duty would help.
 
 ## State of the Pi
 
