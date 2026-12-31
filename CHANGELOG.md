@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.1 — 2026-12-31
+
+- The first reading is logged with the fan speed that follows from it
+  (`first reading 43.3 degrees: fan at 40 %`). Before, a start above
+  `--min-temp` logged nothing, because only on and off transitions were
+  logged.
+- lgpio no longer prints `xCreatePipe: Can't set permissions ... Read-only
+  file system` at every start in a container with a read-only root: the
+  script sets `LG_WD` to the temporary directory unless it is already set.
+
 ## 2.0.0 — 2026-12-31
 
 Version 2 makes the project work again on a current system (tested on a

@@ -110,7 +110,7 @@ All commands run as root.
 ```
 curl -o /etc/containers/systemd/raspberryfan.container \
     https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/raspberryfan.container
-podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0
+podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1
 systemctl daemon-reload
 systemctl start raspberryfan.service
 systemctl status raspberryfan.service
@@ -135,10 +135,10 @@ setsebool -P container_use_devices on
 
 ```
 podman run -it --rm --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1 \
     /usr/bin/python3 /src/fan.py --pwm-freq=100 --fan-low=40 --verbose
 
-INFO fan.py 2.0.0: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 pull-up=on node-exporter=off
+INFO fan.py 2.0.1: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 pull-up=on node-exporter=off
 INFO using GPIO chip 0 (pinctrl-bcm2711)
 DEBUG fan speed: 40  temp: 40.407
 DEBUG fan speed: 43  temp: 40.894
@@ -264,7 +264,7 @@ mkdir /var/lib/node_exporter
 podman run -d --rm --name raspberryfan \
     -v /var/lib/node_exporter:/var/lib/node_exporter:Z \
     --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.0 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1 \
     /usr/bin/python3 /src/fan.py --node-exporter --pwm-freq=100 --fan-low=40
 
 node_exporter --collector.textfile.directory=/var/lib/node_exporter
@@ -331,7 +331,7 @@ needed. [tools/pwm_probe.py](tools/pwm_probe.py) is the script that was used
 for the measurements on a real Pi. Design decisions and their reasons are in
 [docs/decisions.md](docs/decisions.md).
 
-A version tag (`v2.0.0`) makes the CI workflow publish the image to GHCR,
+A version tag (`v2.0.1`) makes the CI workflow publish the image to GHCR,
 after lint, tests and a smoke test on an arm64 runner.
 
 ## Links

@@ -19,6 +19,7 @@ import os
 import re
 import signal
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Sequence
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"
 
 FAN_OFF = 0.0
 FAN_MAX = 100.0
@@ -409,11 +410,22 @@ class MetricsWriter:
             self._failed = False
 
 
+def use_writable_work_dir() -> None:
+    """Point lgpio at a writable directory for its notification pipe.
+
+    lgpio creates that pipe in LG_WD or else in the working directory. In a
+    container with a read-only root this is "/", and lgpio then prints a
+    warning at every start.
+    """
+    os.environ.setdefault("LG_WD", tempfile.gettempdir())
+
+
 def control_loop(config: Config, fan: Fan, stop: threading.Event) -> None:
     """Read the temperature and set the fan until stop is set."""
     metrics = MetricsWriter(config)
     fan_on = True
     temp_failed = False
+    first = True
     while not stop.is_set():
         try:
             temp = read_temperature(config.temp_file)
@@ -435,8 +447,12 @@ def control_loop(config: Config, fan: Fan, stop: threading.Event) -> None:
         was_on = fan_on
         fan.set_duty(duty)
         fan_on = duty > FAN_OFF
-        if fan_on != was_on:
+        if first and not temp_failed:
+            # Without this line a start above min-temp would log nothing.
+            log.info("first reading %.1f degrees: fan at %g %%", temp, duty)
+        elif fan_on != was_on:
             log.info("fan %s at %.1f degrees", "on" if fan_on else "off", temp)
+        first = False
         log.debug("fan speed: %g  temp: %.3f", duty, temp)
         metrics.write(duty, temp)
         stop.wait(config.wait_time)
@@ -497,6 +513,7 @@ def main(argv: Sequence[str] | None = None, gpio: ModuleType | Any | None = None
     signal.signal(signal.SIGINT, request_stop)
 
     if gpio is None:
+        use_writable_work_dir()
         import lgpio
 
         gpio = lgpio
