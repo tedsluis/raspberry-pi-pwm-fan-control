@@ -98,27 +98,67 @@ public. Pull requests #4 and #5 and issue #3 closed with an explanation.
 
 Open: Renovate needs access to this repository (GitHub app settings, owner).
 
-## Phase 5: documentation and handover — 24-hour run in progress
+## Phase 5: documentation and handover — done except the 24-hour run
 
-Done: `README.md` rewritten, `CHANGELOG.md` (2.0.0, 2026-12-31).
+Done: `README.md` rewritten, `CHANGELOG.md` (2.0.0 and 2.0.1, both
+2026-12-31), handover given to the owner on 2026-12-31.
 
-24-hour run: started 2026-12-31 04:45 CET (boot of the reboot test). After
-2027-01-01 04:45 CET collect: `systemctl show
-raspberryfan.service -p NRestarts -p ActiveEnterTimestamp`, the journal of
-the unit (errors, number of on/off transitions), CPU use of the container,
-and whether the four ADS-B containers kept running.
+Version 2.0.1 fixes two small things found during the rollout: lgpio's
+`xCreatePipe ... Read-only file system` warning at every start (`LG_WD` now
+points at the temporary directory) and the missing log line when the service
+starts above `--min-temp` (the first reading is logged with its fan speed).
+Pull request #11, tag `v2.0.1`, image
+`sha256:73a814dc6ab790812cdcc5630f56b520320c3893124d45bfa0aabb0869c993ea`.
+Rolled out by Materia on 2026-12-31 at 08:17 CET (pull request #31 in
+`raspberry-fedora-piaware`); both fixes were seen in the journal:
+`first reading 43.3 degrees: fan at 49 %`, and no lgpio warning.
 
-Version 2.0.1 (2026-12-31) fixes two small things found during the rollout:
-lgpio's `xCreatePipe ... Read-only file system` warning at every start
-(`LG_WD` now points at the temporary directory) and the missing log line
-when the service starts above `--min-temp` (the first reading is logged with
-its fan speed). Rolling it out restarts the service, so the 24-hour run
-starts again at that moment; the new start time is noted above.
+## To do in a later session
+
+1. **24-hour run.** It started again with the rollout of 2.0.1 on
+   2026-12-31 at 08:17 CET. After 2027-01-01 08:17 CET collect on the Pi:
+   - `systemctl show raspberryfan.service -p NRestarts -p ActiveEnterTimestamp`
+     (expected: no restarts, start time unchanged, unless Materia rolled
+     out a new image);
+   - `journalctl -u raspberryfan.service --since "2026-12-31 08:17"`: any
+     `ERROR` or `WARNING` line, and the number of `fan on` and `fan off`
+     lines;
+   - `podman stats --no-stream raspberryfan` (expected: about 1 % of one
+     core, about 15 MB);
+   - highest temperature: the host check alerts at 80 degrees, so no ntfy
+     alert means it stayed below;
+   - `podman ps`: the four ADS-B containers still up and healthy;
+     `systemctl --failed` empty; `ausearch -m avc -ts 12/31/2026` without
+     denials for the fan container.
+   Add the result to `docs/measurements.md` (section 11) and to
+   `docs/STATUS.md` of `raspberry-fedora-piaware`. That file still names
+   04:45 as the start of the run in its next step 7; correct it there.
+2. **How often the fan switches.** At idle the Pi sits around
+   `--min-temp=40`, so the fan goes on and off every few minutes (seen in
+   the journal: off at 38.0, on at about 41.5). Count the transitions of the
+   24 hours. If it is too often, raise `minTemp` or the hysteresis in
+   `components/fan/MANIFEST.toml` of `raspberry-fedora-piaware`;
+   `--hysteresis` is not a default there yet.
+3. **Old image on the Pi.** The 2.0.0 image is still in Podman storage and
+   unused. Remove it with `podman rmi` by its digest
+   (`sha256:771b6dad...`), or leave it: it is the image to go back to.
+4. **Renovate.** The app has access (Dependency Dashboard, issue #9). Check
+   that its first pull requests here are sensible, and that in
+   `raspberry-fedora-piaware` an update of the fan image arrives without
+   automerge.
+5. **Not measured.** What the fan does in the first 20 seconds after a cold
+   start, before the script claims the line; and whether the fan starts
+   from standstill below 40 % duty. Neither blocks anything.
+6. **Optional.** Non-root in the container needs a udev rule on the host
+   for `/dev/gpiochip0`; that is a change to `ansible/host.yml` in
+   `raspberry-fedora-piaware` and needs the owner's approval.
 
 ## State of the Pi
 
-`raspberryfan.service` runs from `/etc/containers/systemd/fan/`, managed by
-Materia. The test image `localhost/fan-p3` is removed. Nothing else on the
-Pi was changed. Roll back: remove `"fan"` from the host in `MANIFEST.toml`
-of `raspberry-fedora-piaware` (pull request); with the service gone the
-pull-up keeps the fan at full speed until the next reboot.
+`raspberryfan.service` runs image 2.0.1 from `/etc/containers/systemd/fan/`,
+managed by Materia. The test image `localhost/fan-p3` is removed. Nothing
+else on the Pi was changed: no packages, no device tree, no other services.
+Roll back to 2.0.0: revert pull request #31 in `raspberry-fedora-piaware`.
+Remove the fan control: take `"fan"` out of the host in its `MANIFEST.toml`
+(pull request); with the service gone the pull-up keeps the fan at full
+speed until the next reboot.
