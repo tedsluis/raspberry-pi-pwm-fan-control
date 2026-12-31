@@ -61,7 +61,7 @@ Robustness findings and their tests:
 
 SIGKILL cannot be tested without hardware; it was measured on the Pi.
 
-## Phase 3: service and test on the Pi — done except the load test
+## Phase 3: service and test on the Pi — done
 
 Done (2026-12-31):
 
@@ -76,13 +76,12 @@ Done (2026-12-31):
   started, pull-up set, fan controlled. See `docs/measurements.md`,
   section 9.
 
-To do:
+- Load test (approved by the owner): ten minutes with four busy cores,
+  plateau 65 to 66 degrees, peak 66.7, back at 40 within three minutes. See
+  `docs/measurements.md`, section 10.
 
-1. Load test of ten minutes with `stress-ng` in a container; the owner picks
-   the moment.
-2. Record the fan component tests in `docs/STATUS.md` of
-   `raspberry-fedora-piaware` (its next step 7), together with the load test
-   and the 24-hour run.
+To do: after the 24-hour run, record its result in `docs/STATUS.md` of
+`raspberry-fedora-piaware`.
 
 ## Phase 4: hardening and packaging — done
 
