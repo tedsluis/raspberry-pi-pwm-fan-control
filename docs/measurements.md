@@ -174,3 +174,28 @@ Not measured: what the fan does in the first 20 seconds, before the script
 claims the line. The line is then at the reset default (pull-down). With a
 start this early it has no visible effect on the temperature.
 
+## 10. Load test (2026-12-31, 04:56 to 05:06 CET)
+
+Ten minutes with four busy Python processes (one per core) in a temporary
+container from the fan image, without network. `stress-ng` was not used: it
+would have needed another image or a package on the Pi. The CPU ran at
+1800 MHz the whole time; the ADS-B containers kept running next to it. A
+reading every 15 seconds; the test would have stopped at 75 degrees.
+
+| Phase | Temperature |
+|---|---|
+| Idle before the test (fan off or at 40 %) | 38.9 to 40.4 |
+| After 1 minute of load | 59.4 |
+| After 2 minutes | 62.3 |
+| Minutes 4 to 10 (fan at 100 %, above `--max-temp=60`) | 64.7 to 66.7, mean about 65.6 |
+| Peak | 66.7 |
+| 1 minute after the load stopped | 45.2 |
+| 3 minutes after | about 40 |
+
+For comparison: idle without a running fan the Pi was at 43.3 to 46.3
+degrees (`docs/analyse.md`). The same load without a fan was not measured:
+it would have taken the Pi to its throttling temperature.
+
+No restart of the fan service, no failed units, no under-voltage message,
+the four ADS-B containers healthy afterwards.
+
