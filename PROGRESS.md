@@ -118,12 +118,16 @@ Rolled out by Materia on 2026-12-31 at 08:17 CET (pull request #31 in
 1. **24-hour run: done** (2027-01-01). 25.9 hours without a restart, error
    or denial, 0.63 % of one core, ADS-B containers untouched. See
    `docs/measurements.md`, section 11.
-2. **The fan switches about 26 times per hour** (674 on and off in 25.9
-   hours), because the idle temperature sits around `--min-temp=40`. Waiting
-   for the owner's choice: leave it, widen the hysteresis (fan stays on at
-   40 %) or raise `minTemp` (fan mostly off at idle). Either is a change in
-   `components/fan` of `raspberry-fedora-piaware`; `--hysteresis` must then
-   be added to the quadlet template.
+2. **Fan keeps running: check after a day.** On 2027-01-01 the owner chose
+   a fan that never stops: `minTemp` 30, `fanLow` 30, `--kick-time=2`
+   (`components/fan` in `raspberry-fedora-piaware`, rolled out at 11:45
+   CET). First 15 minutes: no `fan off` line, 36.5 to 40.9 degrees, mean
+   38.3 (it was around 40 with the old settings), duty about 50 %, 0.9 % of
+   one core. The planned hour of watching was cut short. Still to check:
+   `journalctl -u raspberryfan.service --since "2027-01-01 11:45" | grep -c
+   "fan off"` stays 0 over a day, and where the temperature settles.
+   Small flaw for a next version: the first reading logs the duty as
+   `55.6667 %`; round it.
 3. **Old image on the Pi.** The 2.0.0 image is still in Podman storage and
    unused. Remove it with `podman rmi` by its digest
    (`sha256:771b6dad...`), or leave it: it is the image to go back to.
