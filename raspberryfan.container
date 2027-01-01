@@ -1,7 +1,7 @@
 # Quadlet unit for the fan control. Install as root:
 #
 #   cp raspberryfan.container /etc/containers/systemd/
-#   podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0
+#   podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.1
 #   systemctl daemon-reload
 #   systemctl start raspberryfan.service
 #
@@ -20,7 +20,7 @@ StartLimitIntervalSec=0
 DefaultDependencies=false
 
 [Container]
-Image=ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0
+Image=ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.1
 ContainerName=raspberryfan
 # The image is pulled only when it is not in local storage yet, so a normal
 # boot needs no network.

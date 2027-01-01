@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 
 FAN_OFF = 0.0
 FAN_MAX = 100.0
@@ -339,17 +339,21 @@ def open_chip(gpio: ModuleType | Any, forced: int | None, candidates: Sequence[i
     """Open the GPIO chip with the header pins and return its handle.
 
     A forced chip number is used as it is. Otherwise the first visible chip
-    with a known label is used. Without such a chip a RuntimeError is raised:
-    line 18 of an unknown chip may be connected to anything.
+    with a known label is used. Without such a chip a RuntimeError is raised
+    that says what was found: line 18 of an unknown chip may be connected to
+    anything.
     """
     if forced is not None:
         log.info("using GPIO chip %d (forced)", forced)
         return int(gpio.gpiochip_open(forced))
+    unopened = []
+    unknown = []
     for number in candidates:
         try:
             handle = gpio.gpiochip_open(number)
         except Exception as error:
             log.debug("GPIO chip %d cannot be opened: %s", number, error)
+            unopened.append(f"/dev/gpiochip{number} ({error})")
             continue
         try:
             label = str(gpio.gpio_get_chip_info(handle)[3])
@@ -359,13 +363,35 @@ def open_chip(gpio: ModuleType | Any, forced: int | None, candidates: Sequence[i
         if label in HEADER_CHIP_LABELS:
             log.info("using GPIO chip %d (%s)", number, label)
             return int(handle)
+        unknown.append(f"chip {number} is {label!r}" if label else f"chip {number} has no label")
         with contextlib.suppress(Exception):
             gpio.gpiochip_close(handle)
-    raise RuntimeError(
+    raise RuntimeError(chip_not_found(unopened, unknown))
+
+
+def chip_not_found(unopened: Sequence[str], unknown: Sequence[str]) -> str:
+    """Return the message for a start without a usable GPIO chip."""
+    if not unopened and not unknown:
+        return (
+            "no GPIO device (/dev/gpiochip*) found; in a container pass it "
+            "with --device=/dev/gpiochip0"
+        )
+    if not unknown:
+        return (
+            "cannot open "
+            + ", ".join(unopened)
+            + "; check the permissions on the device (with SELinux: the "
+            "boolean container_use_devices)"
+        )
+    message = (
         "no GPIO chip with a known label ("
         + ", ".join(HEADER_CHIP_LABELS)
-        + ") found; name the chip with --gpio-chip"
+        + ") found: "
+        + ", ".join(unknown)
     )
+    if unopened:
+        message += "; cannot open " + ", ".join(unopened)
+    return message + "; pass the device of the header chip or name the chip with --gpio-chip"
 
 
 class Fan:

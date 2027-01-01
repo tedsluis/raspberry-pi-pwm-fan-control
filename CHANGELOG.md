@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.1.1 — 2027-01-01
+
+- The message at a start without a usable GPIO chip says what is wrong.
+  Version 2.1.0 said `no GPIO chip with a known label (...) found` in all
+  three cases:
+  - no device in the container: `no GPIO device (/dev/gpiochip*) found; in
+    a container pass it with --device=/dev/gpiochip0`;
+  - a device that cannot be opened: `cannot open /dev/gpiochip0 (...);
+    check the permissions on the device (with SELinux: the boolean
+    container_use_devices)`;
+  - a chip with another label: `no GPIO chip with a known label (...)
+    found: chip 0 is '...'`, with the label that was found.
+- No change to the control of the fan.
+
 ## 2.1.0 — 2027-01-01
 
 The rest of what the review of 2.0.1 found: three changes of behaviour, and
