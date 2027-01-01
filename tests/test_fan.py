@@ -6,7 +6,6 @@ import math
 import os
 import signal
 import tempfile
-import threading
 from pathlib import Path
 
 import pytest
@@ -121,7 +120,7 @@ class Temperatures:
 def run_loop(tmp_path, values, args=(), gpio=None, kick_time=None):
     """Run the control loop over a list of temperatures; return (status, gpio, temps)."""
     gpio = gpio or FakeLgpio()
-    stop = threading.Event()
+    stop = fan.StopRequest()
     temps = Temperatures(tmp_path, stop, values)
     if kick_time is not None:
         temps.kick_time = kick_time
@@ -478,7 +477,7 @@ def test_metrics_written_by_the_loop_have_the_real_temperature(tmp_path):
 def test_metrics_failure_does_not_stop_the_fan(tmp_path, caplog):
     target = tmp_path / "missing" / "fan-metrics.prom"
     args = ["--node-exporter", "--metrics-file", str(target)]
-    stop = threading.Event()
+    stop = fan.StopRequest()
     temps = Temperatures(tmp_path, stop, [45, 50, 50, 55])
     real_next = temps.next
 
@@ -553,3 +552,136 @@ def test_work_dir_for_lgpio_is_set_but_not_overridden(monkeypatch):
     monkeypatch.setenv("LG_WD", "/somewhere")
     fan.use_writable_work_dir()
     assert os.environ["LG_WD"] == "/somewhere"
+
+
+# --- found by the review of 2027-01-01 ---------------------------------------
+
+ALWAYS_ON = ["--min-temp=30", "--fan-low=30", "--wait-time=5", "--kick-time=2", "--pwm-freq=100"]
+
+
+def test_fractional_max_temp_reaches_fan_high():
+    config = fan.Config(min_temp=40, max_temp=40.4, fan_low=20, fan_high=80)
+    assert fan.compute_duty(40.4, config, fan_on=True) == 80
+    assert fan.compute_duty(40.401, config, fan_on=True) == 100
+
+
+def test_kick_at_the_first_reading(tmp_path):
+    _, gpio, temps = run_loop(tmp_path, [30], args=ALWAYS_ON, kick_time=2)
+    # 100 from the claim, held for the kick, then 30; 100 on exit.
+    assert gpio.duties == [100, 30, 100]
+    assert temps.waits == [2, 5]
+
+
+def test_no_kick_when_the_first_reading_asks_for_full_speed_or_off(tmp_path):
+    _, _, temps = run_loop(tmp_path, [70, 20], args=ALWAYS_ON, kick_time=2)
+    assert 2 not in temps.waits
+
+
+def test_no_kick_after_an_unreadable_temperature(tmp_path):
+    _, gpio, temps = run_loop(tmp_path, [30, None, 30], args=ALWAYS_ON, kick_time=2)
+    # The fan ran at 100 % while the temperature was unreadable.
+    assert gpio.duties == [100, 30, 100, 30, 100]
+    assert temps.waits.count(2) == 1
+
+
+def test_stop_during_the_kick_sets_no_lower_duty(tmp_path):
+    stop = fan.StopRequest()
+    temps = Temperatures(tmp_path, stop, [30])
+
+    def stop_in_the_kick(timeout):
+        assert timeout == 2
+        stop.set()
+        return True
+
+    stop.wait = stop_in_the_kick
+    gpio = FakeLgpio()
+    config = fan.parse_args(["--temp-file", str(temps.path), *ALWAYS_ON])
+    assert fan.run(config, gpio, stop) == 0
+    assert gpio.duties == [100, 100]
+
+
+def test_stop_request_takes_no_lock_in_the_signal_handler():
+    # With threading.Event a signal that arrives while wait() holds its lock
+    # blocks for ever. Here the handler runs while wait() is in select().
+    stop = fan.StopRequest()
+    old = signal.signal(signal.SIGALRM, lambda signum, _frame: stop.set(signum))
+    try:
+        signal.setitimer(signal.ITIMER_REAL, 0.05)
+        assert stop.wait(30) is True
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+        stop.close()
+    assert stop.signum == signal.SIGALRM
+    assert stop.is_set()
+
+
+def test_stop_request_wait_times_out_and_survives_many_signals():
+    stop = fan.StopRequest()
+    assert stop.wait(0.01) is False
+    for _ in range(100_000):  # more than the pipe holds
+        stop.set(signal.SIGTERM)
+    stop.set(signal.SIGINT)
+    assert stop.signum == signal.SIGTERM
+    assert stop.wait(30) is True
+    stop.close()
+    stop.close()
+
+
+def test_chip_that_cannot_be_identified_is_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(fan, "chip_numbers", lambda: [0, 4])
+    gpio = FakeLgpio(labels={0: "broken", 4: "pinctrl-bcm2711"})
+    real_info = gpio.gpio_get_chip_info
+
+    def info(handle):
+        if handle == 100:
+            raise FakeError("no chip info")
+        return real_info(handle)
+
+    gpio.gpio_get_chip_info = info
+    run_loop(tmp_path, [30], gpio=gpio)
+    assert gpio.claimed[0] == 4
+    assert ("close", 0) in gpio.calls
+    assert gpio.open_handles == {}
+
+
+def test_first_reading_is_logged_after_a_failed_start(tmp_path, caplog):
+    caplog.set_level("INFO")
+    run_loop(tmp_path, [None, 45, 45])
+    messages = [record.message for record in caplog.records]
+    assert sum("first reading 45.0 degrees: fan at 40 %" in m for m in messages) == 1
+
+
+def test_duty_in_the_log_has_at_most_one_decimal(tmp_path, caplog):
+    caplog.set_level("INFO")
+    run_loop(tmp_path, [41], args=["--min-temp=30", "--fan-low=30"])
+    assert any("fan at 55.7 %" in record.message for record in caplog.records)
+
+
+def test_failed_full_speed_on_stop_is_reported(tmp_path, caplog):
+    gpio = FakeLgpio(fail_pwm_at=2)
+    status, gpio, _ = run_loop(tmp_path, [45], gpio=gpio)
+    assert status == 1
+    messages = [record.message for record in caplog.records]
+    assert "stopped; the fan could not be set to 100 %" in messages
+    assert "stopped; fan at 100 %" not in messages
+    assert gpio.calls[-2:] == [("free", 18), ("close", 0)]
+
+
+def test_metrics_do_not_follow_a_planted_link(tmp_path):
+    target = tmp_path / "fan-metrics.prom"
+    victim = tmp_path / "victim"
+    victim.write_text("untouched\n")
+    # The name that 2.0.1 used for its temporary file.
+    planted = tmp_path / f".fan-metrics.prom.{os.getpid()}.tmp"
+    planted.symlink_to(victim)
+    fan.write_metrics(str(target), "new\n")
+    assert victim.read_text() == "untouched\n"
+    assert target.read_text() == "new\n"
+    assert not target.is_symlink()
+
+
+def test_metrics_file_without_a_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fan.write_metrics("fan-metrics.prom", "new\n")
+    assert [entry.name for entry in tmp_path.iterdir()] == ["fan-metrics.prom"]

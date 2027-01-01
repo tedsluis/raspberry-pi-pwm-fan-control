@@ -1,6 +1,6 @@
 [project]
 name = "raspberry-pi-pwm-fan-control"
-version = "2.0.1"
+version = "2.0.2"
 description = "Fan control for the Raspberry Pi with software PWM, based on the CPU temperature"
 readme = "README.md"
 license = "GPL-3.0-only"

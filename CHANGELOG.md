@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.0.2 — 2027-01-01
+
+Fixes for what an independent review of version 2.0.1 found. Nothing changes
+for a command line that worked, except the kick at start.
+
+- **A stop could hang.** The handler for SIGTERM and SIGINT set a
+  `threading.Event`, which takes a lock that the main loop may hold at that
+  very moment; the process then hung until it was killed. The handler now
+  takes no lock and does not log; `received SIGTERM` is logged by the main
+  flow.
+- **`--kick-time` now also applies to the first reading after the start.**
+  Before, a start at a temperature that asks for less than 100 % went
+  straight to that duty, because the kick only followed a "fan off" that
+  the script itself had set. After an unreadable temperature there is no
+  kick: the fan ran at 100 % in the meantime.
+- A stop during the kick no longer sets the lower duty for a moment before
+  the 100 % of the exit.
+- With a `--max-temp` that is not a whole number of degrees above
+  `--min-temp`, the duty at exactly `--max-temp` was below `--fan-high`
+  (`--min-temp=40 --max-temp=40.4` gave `--fan-low`). It is `--fan-high` now.
+- `stopped; fan at 100 %` was also logged when lgpio refused the 100 %. That
+  now gives `stopped; the fan could not be set to 100 %` and exit status 1.
+- The line `first reading ...` was missing when the temperature could not be
+  read at the start and came back later. The duty in the log has at most one
+  decimal (`55.7 %`, not `55.6667 %`).
+- A GPIO chip whose label cannot be read is closed and skipped; its handle
+  stayed open before.
+- The temporary metrics file is created exclusively under an unpredictable
+  name and gets its mode through the open file, so a link that another user
+  puts in the metrics directory is not followed.
+
 ## 2.0.1 — 2026-12-31
 
 - The first reading is logged with the fan speed that follows from it
