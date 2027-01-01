@@ -11,9 +11,11 @@ Highlights:
 
 * No device-tree overlay and no legacy `/sys/class/gpio`: it works on a
   standard Fedora installation.
-* Fails safe: whenever the script stops, crashes, is killed or cannot read
-  the temperature, the fan runs.
-* A 159 MB container image for aarch64 on
+* Fails safe as far as software can: when the script stops, crashes, is
+  killed or cannot read the temperature, it leaves the control line high,
+  which makes the official fan run. See [Failing safe](#failing-safe) for
+  what that does not cover.
+* A container image of about 150 MB for aarch64 (64-bit only) on
   `ghcr.io/tedsluis/raspberry-pi-pwm-fan-control`.
 * Optional metrics for the Prometheus node-exporter.
 
@@ -25,9 +27,13 @@ kernels.
 ## Supported platform
 
 Tested on a **Raspberry Pi 4B with Fedora 45 (aarch64)**, Podman 6 and the
-official Raspberry Pi 4 Case Fan. Other Pi models with a 40-pin header and
-other distributions with Podman or Docker are expected to work, but are not
-tested. Version 1 was tested on the Pi 2B, 3B+ and 4B.
+official Raspberry Pi 4 Case Fan. Other Pi models with a 40-pin header and a
+64-bit system, and other distributions with Podman or Docker, are expected to
+work but are not tested. Version 1 was tested on the Pi 2B, 3B+ and 4B.
+
+The published image is for 64-bit ARM (aarch64) only. There is no image for a
+32-bit system (Pi Zero, Pi 1, a 32-bit Raspberry Pi OS): run the script
+[without a container](#without-a-container) there.
 
 The **Raspberry Pi 5** has its own four-pin fan connector that is controlled
 by the firmware and the kernel. Use that instead; this project is not meant
@@ -55,8 +61,9 @@ has three leads:
 ```
 
 Raspberry Pi OS uses GPIO 14 (pin 8) for this fan. That pin is the serial
-console on Fedora, so this project uses GPIO 18. Any free GPIO works, because
-the PWM signal is made in software; set it with `--pwm-gpio`.
+console on Fedora, so this project uses GPIO 18. Any GPIO of the header that
+no overlay or other program uses works, because the PWM signal is made in
+software; set it with `--pwm-gpio`.
 
 > **Warning.** The GPIO pins work at 3.3 V and are not 5 V tolerant. Never
 > connect the 5 V lead, or a tachometer lead that is pulled up to 5 V, to a
@@ -96,10 +103,17 @@ Measured on a Pi 4B (see [docs/measurements.md](docs/measurements.md)):
 | 100 Hz | 0.8 % | cooling follows the duty; **recommended** |
 | 25 Hz | 0.4 % | |
 
-The default of `--pwm-freq` is still 10000, as in version 1, which suits
-four-wire PC fans such as Noctua's. For the official Case Fan use
-`--pwm-freq=100` and `--fan-low=40`: it starts reliably from standstill at
-40 %.
+The default of `--pwm-freq` is still 10000, as in version 1. For the official
+Case Fan use `--pwm-freq=100` and `--fan-low=40`: it starts reliably from
+standstill at 40 %. Below 40 % that was not measured; add `--kick-time=2`
+for a lower `--fan-low`.
+
+> **Four-wire PC fans (Noctua and others)** are not tested with this project
+> and do not fit it well. Their PWM input is specified for 25 kHz (21 to
+> 28 kHz), above the 10 kHz that lgpio can make, and the fan itself pulls
+> that input up, on some models to 5 V. Measure the open voltage of the PWM
+> lead first and never connect a lead that carries more than 3.3 V to a GPIO
+> pin.
 
 ## Installation
 
@@ -108,9 +122,9 @@ All commands run as root.
 ### As a systemd service (Quadlet)
 
 ```
-curl -o /etc/containers/systemd/raspberryfan.container \
-    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/main/raspberryfan.container
-podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1
+curl -fLo /etc/containers/systemd/raspberryfan.container \
+    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/v2.0.2/raspberryfan.container
+podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.2
 systemctl daemon-reload
 systemctl start raspberryfan.service
 systemctl status raspberryfan.service
@@ -118,8 +132,9 @@ journalctl -u raspberryfan.service
 ```
 
 [raspberryfan.container](raspberryfan.container) contains the settings for
-the official Case Fan on GPIO 18; edit the `Exec=` lines for another fan or
-other temperatures. The service starts at boot, does not wait for the
+the official Case Fan on GPIO 18; edit the options under `Exec=` for another
+fan or other temperatures. Take the unit from the same version tag as the
+image, as above. The service starts at boot, does not wait for the
 network, and is restarted by systemd when it fails. The container has a
 read-only file system, no capabilities, no network, and only the one GPIO
 device.
@@ -135,10 +150,10 @@ setsebool -P container_use_devices on
 
 ```
 podman run -it --rm --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.2 \
     /usr/bin/python3 /src/fan.py --pwm-freq=100 --fan-low=40 --verbose
 
-INFO fan.py 2.0.1: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 pull-up=on node-exporter=off
+INFO fan.py 2.0.2: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 pull-up=on node-exporter=off
 INFO using GPIO chip 0 (pinctrl-bcm2711)
 DEBUG fan speed: 40  temp: 40.407
 DEBUG fan speed: 43  temp: 40.894
@@ -147,6 +162,8 @@ DEBUG fan speed: 43  temp: 40.894
 Stop with Ctrl-C; the fan then runs at full speed.
 
 Podman and Docker are interchangeable here: replace `podman` by `docker`.
+The options that the Quadlet adds are `--network=none --read-only
+--cap-drop=all --security-opt=no-new-privileges`.
 
 ### Build the image yourself
 
@@ -163,7 +180,11 @@ image.
 ### Without a container
 
 `fan.py` is a single file. It needs Python 3.10 to 3.12 and lgpio; there is
-no lgpio wheel for newer Python versions.
+no lgpio wheel for newer Python versions. `requirements.txt` holds the hashes
+of the wheels for CPython 3.12 on aarch64 and x86_64 only, so the command
+below works with Python 3.12 on a 64-bit system. With another Python version
+or on a 32-bit system, install `lgpio==0.2.2.0` without `--require-hashes`;
+that is not tested.
 
 ```
 python3.12 -m venv /opt/fan
@@ -193,7 +214,7 @@ fan.py [--min-temp C] [--max-temp C] [--fan-low PCT] [--fan-high PCT]
 | `--node-exporter` | off | Write metrics for the node-exporter textfile collector. |
 | `-v`, `--verbose` | off | Log every reading. |
 | `--hysteresis` | 2 | A running fan stops only below `--min-temp` minus this value. 0 gives the behaviour of version 1. |
-| `--kick-time` | 0 | Seconds at 100 % when the fan starts from standstill, for fans that do not start at a low duty. 0 disables it. |
+| `--kick-time` | 0 | Seconds at 100 % when the fan starts from standstill and at the first reading after the start, for fans that do not start at a low duty. 0 disables it. |
 | `--gpio-chip` | by label | Number of the GPIO chip. By default the chip labelled `pinctrl-bcm2711` or `pinctrl-bcm2835` is used, with chip 0 as the fallback. |
 | `--no-pull-up` | | Do not enable the internal pull-up on the control line. |
 | `--temp-file` | `/sys/class/thermal/thermal_zone0/temp` | File with the temperature in millidegrees. |
@@ -209,25 +230,40 @@ line keeps working. The differences are listed in
 
 ## Failing safe
 
-The fan runs in every situation in which the script does not control it:
+The script does what software can do to keep the fan running when it does
+not control it. This is best effort, not a guarantee:
 
-* **Stop** (`systemctl stop`, `podman stop`, Ctrl-C): the script sets 100 %
-  and exits with status 0.
-* **Error** in the script or in lgpio: 100 %, exit status 1, and systemd
-  starts it again.
+* **Stop** (`systemctl stop`, `podman stop`, Ctrl-C): the script asks lgpio
+  for 100 % and exits with status 0. If lgpio refuses, it says so and exits
+  with status 1.
+* **Error** in the script or in lgpio: the same request for 100 %, exit
+  status 1, and systemd starts it again.
 * **Unreadable temperature**: 100 % for as long as it lasts.
 * **Killed** (SIGKILL, out of memory, a crash of the container): the control
   line is released. The script enables the Pi's internal pull-up on the line
-  when it starts, and that setting stays, so a released line is high and the
-  fan runs.
+  when it starts. On the Pi 4B that setting was seen to stay after the
+  release, so the line is high and the official fan runs.
+
+What it does not cover:
+
+* **Before the script has the line**: between power-on or a reboot and the
+  start of the service (about 20 seconds on the Pi 4B), and for as long as
+  the line cannot be claimed, the pin has its default pull-down. The
+  official fan was seen to run in that state when it had just been powered,
+  but nothing guarantees it.
+* **The fan itself.** The script sets a level on a wire and cannot see
+  whether the rotor turns: the official fan has no tachometer lead. A
+  blocked or broken fan, a loose lead or a missing 5 V goes unnoticed.
+* **A script that hangs** keeps the last duty; systemd restarts it only
+  when it exits.
+* **Another fan or another Pi.** The behaviour of a released line was
+  measured with the official Case Fan on a Pi 4B only.
+
+So keep an alarm on the CPU temperature next to it if the Pi matters.
 
 Without the pull-up the official Case Fan keeps its last state when the line
 is released, which can be "off". Use `--no-pull-up` only for a fan with a
 different input.
-
-Between a reboot and the start of the service the pin has its default
-pull-down again. The official fan runs in that state when it has just been
-powered, but nothing guarantees it.
 
 ## Metrics
 
@@ -255,6 +291,9 @@ raspberry_fan_freq 10000
 (The `# HELP` and `# TYPE` lines of the other metrics are left out here.)
 The file is replaced atomically, so the collector never reads half a file.
 When the temperature cannot be read, `raspberry_fan_temp` is `NaN`.
+`raspberry_fan_speed` is the duty that the script asked for, not a measured
+speed. The file stays when the script stops, so alert on its age
+(`node_textfile_mtime_seconds`) and not only on its values.
 
 Create the directory on the host, mount it in the container and point
 node-exporter to it:
@@ -264,11 +303,16 @@ mkdir /var/lib/node_exporter
 podman run -d --rm --name raspberryfan \
     -v /var/lib/node_exporter:/var/lib/node_exporter:Z \
     --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.2 \
     /usr/bin/python3 /src/fan.py --node-exporter --pwm-freq=100 --fan-low=40
 
 node_exporter --collector.textfile.directory=/var/lib/node_exporter
 ```
+
+Only root should be able to write in that directory. With SELinux, `:Z`
+gives it a label that is private to this container; a node-exporter that
+runs in a container of its own cannot read it then. Use `:z` on both mounts
+in that case.
 
 In the Quadlet, enable the `Volume=` line and add `--node-exporter` to
 `Exec=`. A graph made with Prometheus and Grafana:
@@ -306,8 +350,10 @@ consumer. Choose another line with `--pwm-gpio`, or remove the overlay.
 **Permission denied on `/dev/gpiochip0` with SELinux enforcing.**
 Look for the denial with `ausearch -m avc -ts recent`. Allow containers to
 use devices with `setsebool -P container_use_devices on`. Do not switch
-SELinux off. The container must run as root (rootful Podman): the device
-belongs to root.
+SELinux off. The container runs as root (rootful Podman), because the device
+is `root:root` with mode 0600 on Fedora. Running as another user needs a rule
+on the host that gives a group access to the device, a udev rule for example;
+that is not tested.
 
 **The script uses a lot of CPU.**
 Software PWM costs CPU time in proportion to the frequency: 27 % of one core
@@ -331,7 +377,7 @@ needed. [tools/pwm_probe.py](tools/pwm_probe.py) is the script that was used
 for the measurements on a real Pi. Design decisions and their reasons are in
 [docs/decisions.md](docs/decisions.md).
 
-A version tag (`v2.0.1`) makes the CI workflow publish the image to GHCR,
+A version tag (`v2.0.2`) makes the CI workflow publish the image to GHCR,
 after lint, tests and a smoke test on an arm64 runner.
 
 ## Links
@@ -344,4 +390,7 @@ after lint, tests and a smoke test on an arm64 runner.
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE).
+GPL-3.0, see [LICENSE](LICENSE). The image contains the licence text in
+`/usr/share/licenses/raspberry-pi-pwm-fan-control/`; its labels
+`org.opencontainers.image.version` and `org.opencontainers.image.revision`
+name the tag and the commit it was built from.

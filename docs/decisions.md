@@ -87,6 +87,13 @@ Proposed design:
   connected, but that state is not guaranteed. Checked in phase 3 at the
   reboot test.
 
+Added 2027-01-01, after the review: this is best effort and the README now
+says so. The pull-up helps only after the script has claimed the line once;
+before that, and on hardware other than the official Case Fan on a Pi 4B,
+nothing was measured. The owner accepted best effort, with the temperature
+alarm as the net, and decided against a hardware solution, a watchdog and
+measurements with an oscilloscope or tachometer.
+
 ## D8. Service form — fixed (Quadlet), details approved 2026-12-30
 
 A Quadlet `.container` unit, as for everything else on the target Pi.
