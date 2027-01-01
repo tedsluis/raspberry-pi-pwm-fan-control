@@ -383,7 +383,10 @@ for the measurements on a real Pi. Design decisions and their reasons are in
 [docs/decisions.md](docs/decisions.md).
 
 A version tag (`v2.1.0`) makes the CI workflow publish the image to GHCR,
-after lint, tests and a smoke test on an arm64 runner.
+after lint, tests and a smoke test on an arm64 runner. It then creates the
+[GitHub release](https://github.com/tedsluis/raspberry-pi-pwm-fan-control/releases)
+from the section of [CHANGELOG.md](CHANGELOG.md) for that version, with the
+reference of the image and its digest.
 
 ## Links
 
