@@ -32,8 +32,9 @@ official Raspberry Pi 4 Case Fan. Other Pi models with a 40-pin header and a
 work but are not tested. Version 1 was tested on the Pi 2B, 3B+ and 4B.
 
 The published image is for 64-bit ARM (aarch64) only. There is no image for a
-32-bit system (Pi Zero, Pi 1, a 32-bit Raspberry Pi OS): run the script
-[without a container](#without-a-container) there.
+32-bit system (a Pi Zero or Pi 1, or a 32-bit Raspberry Pi OS on a newer
+model): run the script [without a container](#without-a-container) there.
+That is not tested.
 
 The **Raspberry Pi 5** has its own four-pin fan connector that is controlled
 by the firmware and the kernel. Use that instead; this project is not meant
@@ -104,7 +105,7 @@ Measured on a Pi 4B (see [docs/measurements.md](docs/measurements.md)):
 | 25 Hz | 0.4 % | |
 
 The default of `--pwm-freq` is still 10000, as in version 1. For the official
-Case Fan use `--pwm-freq=100` and `--fan-low=40`: it starts reliably from
+Case Fan use `--pwm-freq=100` and `--fan-low=40`: it was seen to start from
 standstill at 40 %. Below 40 % that was not measured; add `--kick-time=2`
 for a lower `--fan-low`.
 
@@ -121,6 +122,15 @@ All commands run as root.
 
 ### As a systemd service (Quadlet)
 
+On a host with SELinux in enforcing mode (the default on Fedora), containers
+first need permission to use host devices:
+
+```
+setsebool -P container_use_devices on
+```
+
+Then install the unit and start the service:
+
 ```
 curl -fLo /etc/containers/systemd/raspberryfan.container \
     https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/v2.1.0/raspberryfan.container
@@ -131,22 +141,22 @@ systemctl status raspberryfan.service
 journalctl -u raspberryfan.service
 ```
 
+The file is called `raspberryfan.container` and the service
+`raspberryfan.service`: at `systemctl daemon-reload` and at boot, Podman's
+Quadlet generator makes the service from the `.container` file. There is no
+`raspberryfan.service` file to install, and `systemctl enable` does not work
+on a generated unit; the `[Install]` section of the `.container` file makes
+the service start at boot.
+
 [raspberryfan.container](raspberryfan.container) contains the settings for
 the official Case Fan on GPIO 18; edit the options under `Exec=` for another
-fan or other temperatures. Take the unit from the same version tag as the
-image, as above. The service starts at boot, does not wait for the
-network, and is restarted by systemd whenever it ends. Stop it with
+fan or other temperatures, and run `systemctl daemon-reload` and
+`systemctl restart raspberryfan.service` afterwards. Take the unit from the
+same version tag as the image, as above. The service does not wait for the
+network and is restarted by systemd whenever it ends. Stop it with
 `systemctl stop raspberryfan.service`; after `podman stop` systemd starts it
-again. The container has a
-read-only file system, no capabilities, no network, and only the one GPIO
-device.
-
-On a host with SELinux in enforcing mode, containers need permission to use
-host devices:
-
-```
-setsebool -P container_use_devices on
-```
+again. The container has a read-only file system, no capabilities, no
+network, and only the one GPIO device.
 
 ### Try it by hand
 
@@ -157,6 +167,7 @@ podman run -it --rm --device=/dev/gpiochip0 \
 
 INFO fan.py 2.1.0: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 status-time=3600 pull-up=on node-exporter=off
 INFO using GPIO chip 0 (pinctrl-bcm2711)
+INFO first reading 40.4 degrees: fan at 40 %
 DEBUG fan speed: 40  temp: 40.407
 DEBUG fan speed: 43  temp: 40.894
 ```
@@ -183,10 +194,14 @@ image.
 
 `fan.py` is a single file. It needs Python 3.10 to 3.12 and lgpio; there is
 no lgpio wheel for newer Python versions. `requirements.txt` holds the hashes
-of the wheels for CPython 3.12 on aarch64 and x86_64 only, so the command
-below works with Python 3.12 on a 64-bit system. With another Python version
+of the wheels for CPython 3.12 on aarch64 and x86_64 only, so the commands
+below work with Python 3.12 on a 64-bit system. With another Python version
 or on a 32-bit system, install `lgpio==0.2.2.0` without `--require-hashes`;
-that is not tested.
+that is not tested. PyPI has 32-bit wheels for ARMv7 only: a Pi Zero or Pi 1
+(ARMv6) needs a wheel from elsewhere or a build from source.
+
+Run these in a clone of this repository, as root or as a user that may open
+`/dev/gpiochip0`:
 
 ```
 python3.12 -m venv /opt/fan
@@ -280,20 +295,21 @@ of node-exporter:
 ```
 # HELP raspberry_fan_speed Fan duty cycle in percent.
 # TYPE raspberry_fan_speed gauge
-raspberry_fan_speed 68
+raspberry_fan_speed 76
 # HELP raspberry_fan_temp CPU temperature in degrees Celsius.
 # TYPE raspberry_fan_temp gauge
 raspberry_fan_temp 52.095
 raspberry_fan_min_temp 40
 raspberry_fan_max_temp 60
-raspberry_fan_fan_low 20
+raspberry_fan_fan_low 40
 raspberry_fan_fan_high 100
-raspberry_fan_wait_time 10
+raspberry_fan_wait_time 1
 raspberry_fan_pwm_gpio 18
-raspberry_fan_freq 10000
+raspberry_fan_freq 100
 ```
 
-(The `# HELP` and `# TYPE` lines of the other metrics are left out here.)
+(The `# HELP` and `# TYPE` lines of the other metrics are left out here; the
+values are those of the command below.)
 The file is replaced atomically, so the collector never reads half a file.
 When the temperature cannot be read, `raspberry_fan_temp` is `NaN`.
 `raspberry_fan_speed` is the duty that the script asked for, not a measured
@@ -320,7 +336,7 @@ runs in a container of its own cannot read it then. Use `:z` on both mounts
 in that case.
 
 In the Quadlet, enable the `Volume=` line and add `--node-exporter` to
-`Exec=`. A graph made with Prometheus and Grafana:
+`Exec=`. A graph made with Prometheus and Grafana, with version 1:
 
 [![fan speed graph raspberry](images/fan-speed-temp.png)](images/fan-speed-temp.png)
 
@@ -333,26 +349,35 @@ CPU below 65 °C under full load.
 Check the wiring first. Run the script with `--verbose` and look at the duty
 it sets. If the duty changes but the fan does not, lower the frequency
 (`--pwm-freq=100`) and raise `--fan-low`; many fans do not start below a
-certain duty, and `--kick-time=1` helps those. The official Case Fan does not
+certain duty, and `--kick-time=2` helps those. The official Case Fan does not
 cool at 10 kHz below about 40 %. A fan with only two leads cannot be
 controlled this way.
 
-**`cannot control the fan: 'can not open gpiochip'`.**
-The container has no GPIO device. Pass it with `--device=/dev/gpiochip0`
-(`AddDevice=` in the Quadlet).
+**`cannot control the fan: no GPIO chip with a known label (...) found`.**
+The script found no chip that it can open and that carries the header pins.
+Run it with `--verbose` to see whether a chip could not be opened.
 
-**`no GPIO chip with a known label (...) found`, or the wrong pins react.**
-The chip numbers are not guaranteed. List the chips on the host with
-`gpiodetect` (package `libgpiod-utils`); the header pins are on the chip
-labelled `pinctrl-bcm2711` (Pi 4) or `pinctrl-bcm2835`. Pass that device to
-the container. If the chip with the header pins has another label on your
-board, name it with `--gpio-chip`; version 2.0 tried chip 0 by itself.
+* The container has no GPIO device. Pass it with `--device=/dev/gpiochip0`
+  (`AddDevice=` in the Quadlet).
+* The device cannot be opened: `--verbose` shows `GPIO chip 0 cannot be
+  opened: 'can not open gpiochip'`. See the item about SELinux below.
+* The device is another chip. The chip numbers are not guaranteed. List the
+  chips on the host with `gpiodetect` (package `libgpiod-utils`); the header
+  pins are on the chip labelled `pinctrl-bcm2711` (Pi 4) or
+  `pinctrl-bcm2835`. Pass that device to the container.
+* The chip with the header pins has another label on your board: name it
+  with `--gpio-chip`. Version 2.0 tried chip 0 by itself.
+
+**`cannot control the fan: 'can not open gpiochip'`.**
+With `--gpio-chip=N` the script opens `/dev/gpiochipN` whatever its label;
+this is what it says when that device is not in the container or cannot be
+opened.
 
 **`'GPIO busy'`.**
 Another program or a device-tree overlay uses the line. `gpioinfo` shows the
 consumer. Choose another line with `--pwm-gpio`, or remove the overlay.
 
-**Permission denied on `/dev/gpiochip0` with SELinux enforcing.**
+**The device is in the container but cannot be opened, with SELinux enforcing.**
 Look for the denial with `ausearch -m avc -ts recent`. Allow containers to
 use devices with `setsebool -P container_use_devices on`. Do not switch
 SELinux off. The container runs as root (rootful Podman), because the device
@@ -398,10 +423,11 @@ reference of the image and its digest.
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE). The image contains the licence text in
-`/usr/share/licenses/raspberry-pi-pwm-fan-control/`; its labels
+GPL-3.0, see [LICENSE](LICENSE). From version 2.1.0 the published image
+contains the licence text in
+`/usr/share/licenses/raspberry-pi-pwm-fan-control/`, and its labels
 `org.opencontainers.image.version` and `org.opencontainers.image.revision`
-name the tag and the commit it was built from.
+name the version and the commit it was built from.
 
 The first version of this script was derived from the script of DriftKingTW,
 which is MIT licensed. None of that code is left in the current `fan.py`,
