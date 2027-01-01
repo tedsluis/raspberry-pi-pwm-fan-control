@@ -114,7 +114,7 @@ Rolled out by Materia on 2026-12-31 at 08:17 CET (pull request #31 in
 `raspberry-fedora-piaware`); both fixes were seen in the journal:
 `first reading 43.3 degrees: fan at 49 %`, and no lgpio warning.
 
-## Review of 2027-01-01 — in progress
+## Review of 2027-01-01 — done
 
 An independent audit of 2.0.1 (report in `local/`, not in Git) gave 17
 findings, none critical or high. Checked and weighed on 2027-01-01; the owner
@@ -134,7 +134,17 @@ chose best effort for failing safe and this order:
 3. **Version 2.1.0 — done.** An unknown chip label is refused unless
    `--gpio-chip` is given, `Restart=always` in the Quadlet, a status line
    every hour (`--status-time`). 84 tests.
-4. **Rollout** through `raspberry-fedora-piaware`.
+4. **Rollout — done.** Pull request #37 in `raspberry-fedora-piaware`:
+   image 2.1.0
+   (`sha256:6e6fe0f53958bf0f3c8aceb663f74ff026a0d163f23a601e8dd77ccc87e8085e`)
+   and `Restart=always`. Materia rolled it out on 2027-01-01 at 18:31 CET.
+   Seen on the Pi: the chip line at 18:31:09.7 and `first reading 40.4
+   degrees: fan at 53.3 %` two seconds later, so the kick at the first
+   reading works and the duty is rounded. `podman stop raspberryfan`:
+   `received SIGTERM`, `stopped; fan at 100 %` within 0.2 s, exit status 0,
+   and systemd started the service again after 5 s (that left it off with
+   `on-failure`). Four minutes later 38.5 degrees, the four ADS-B containers
+   healthy, no SELinux denial.
 
 Decided against by the owner: a watchdog, an SBOM and image signing, a
 32-bit image, hardware PWM and measurements with an oscilloscope or
@@ -157,8 +167,8 @@ that code; the review could not judge it.
    one core. The planned hour of watching was cut short. Still to check:
    `journalctl -u raspberryfan.service --since "2027-01-01 11:45" | grep -c
    "fan off"` stays 0 over a day, and where the temperature settles.
-   Small flaw for a next version: the first reading logs the duty as
-   `55.6667 %`; round it.
+   Since 2.1.0 a `status:` line every hour shows the temperature and the
+   duty, so the same check can also count those lines: 24 per day.
 3. **Old image on the Pi.** The 2.0.0 image is still in Podman storage and
    unused. Remove it with `podman rmi` by its digest
    (`sha256:771b6dad...`), or leave it: it is the image to go back to.
@@ -175,10 +185,10 @@ that code; the review could not judge it.
 
 ## State of the Pi
 
-`raspberryfan.service` runs image 2.0.1 from `/etc/containers/systemd/fan/`,
-managed by Materia. The test image `localhost/fan-p3` is removed. Nothing
+`raspberryfan.service` runs image 2.1.0 from `/etc/containers/systemd/fan/`,
+managed by Materia, with `Restart=always`. The test image `localhost/fan-p3` is removed. Nothing
 else on the Pi was changed: no packages, no device tree, no other services.
-Roll back to 2.0.0: revert pull request #31 in `raspberry-fedora-piaware`.
+Roll back to 2.0.1: revert pull request #37 in `raspberry-fedora-piaware`.
 Remove the fan control: take `"fan"` out of the host in its `MANIFEST.toml`
 (pull request); with the service gone the pull-up keeps the fan at full
 speed until the next reboot.
