@@ -17,17 +17,17 @@ import logging
 import math
 import os
 import re
+import select
 import signal
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-__version__ = "2.0.1"
+__version__ = "2.0.2"
 
 FAN_OFF = 0.0
 FAN_MAX = 100.0
@@ -241,6 +241,10 @@ def compute_duty(temp: float, config: Config, fan_on: bool) -> float:
     """
     if temp > config.max_temp:
         return FAN_MAX
+    if temp == config.max_temp:
+        # The steps of one degree do not end here when the range is not a
+        # whole number of degrees.
+        return config.fan_high
     if temp < config.min_temp:
         if fan_on and config.hysteresis > 0 and temp >= config.min_temp - config.hysteresis:
             return config.fan_low
@@ -248,6 +252,11 @@ def compute_duty(temp: float, config: Config, fan_on: bool) -> float:
     step = (config.fan_high - config.fan_low) / (config.max_temp - config.min_temp)
     duty = config.fan_low + round(temp - config.min_temp) * step
     return min(max(duty, config.fan_low), config.fan_high)
+
+
+def format_duty(duty: float) -> str:
+    """Format a duty cycle for the log: at most one decimal."""
+    return f"{round(duty, 1):g}"
 
 
 def format_number(value: float) -> str:
@@ -283,14 +292,18 @@ def write_metrics(path: str, text: str) -> None:
 
     The temporary file is in the same directory, so the rename cannot cross a
     file system, and its name does not end in .prom, so the textfile collector
-    ignores it.
+    ignores it. It is created exclusively under a name that cannot be
+    predicted, so nothing that another user put in the directory is followed
+    or overwritten.
     """
     directory, name = os.path.split(path)
-    temporary = os.path.join(directory, f".{name}.{os.getpid()}.tmp")
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{name}.", suffix=".tmp", dir=directory or "."
+    )
     try:
-        with open(temporary, "w", encoding="ascii") as handle:
+        with os.fdopen(descriptor, "w", encoding="ascii") as handle:
             handle.write(text)
-        os.chmod(temporary, 0o644)
+            os.fchmod(handle.fileno(), 0o644)
         os.replace(temporary, path)
     except OSError:
         with contextlib.suppress(OSError):
@@ -324,11 +337,16 @@ def open_chip(gpio: ModuleType | Any, forced: int | None, candidates: Sequence[i
         except Exception as error:
             log.debug("GPIO chip %d cannot be opened: %s", number, error)
             continue
-        label = str(gpio.gpio_get_chip_info(handle)[3])
+        try:
+            label = str(gpio.gpio_get_chip_info(handle)[3])
+        except Exception as error:
+            log.debug("GPIO chip %d cannot be identified: %s", number, error)
+            label = ""
         if label in HEADER_CHIP_LABELS:
             log.info("using GPIO chip %d (%s)", number, label)
             return int(handle)
-        gpio.gpiochip_close(handle)
+        with contextlib.suppress(Exception):
+            gpio.gpiochip_close(handle)
     log.warning("no GPIO chip with a known label found, trying chip 0")
     return int(gpio.gpiochip_open(0))
 
@@ -367,15 +385,20 @@ class Fan:
         self._duty = duty
         return True
 
-    def full_speed(self) -> None:
-        """Set 100 % and never raise: used on the way out."""
+    def full_speed(self) -> bool:
+        """Ask for 100 % and never raise: used on the way out.
+
+        Returns whether lgpio accepted the request.
+        """
         if not self._claimed:
-            return
+            return False
         try:
             self._duty = None
             self.set_duty(FAN_MAX)
         except Exception as error:
             log.error("cannot set the fan to full speed: %s", error)
+            return False
+        return True
 
     def close(self) -> None:
         """Release the line and the chip."""
@@ -420,10 +443,53 @@ def use_writable_work_dir() -> None:
     os.environ.setdefault("LG_WD", tempfile.gettempdir())
 
 
-def control_loop(config: Config, fan: Fan, stop: threading.Event) -> None:
+class StopRequest:
+    """A request to stop that a signal handler can make.
+
+    threading.Event does not do here: its set() takes a lock that wait() may
+    hold at the moment the signal arrives, and the handler runs in the same
+    thread, so it would wait for that lock forever. This class takes no lock:
+    set() writes one byte to a pipe and wait() sleeps in select() on it.
+    """
+
+    def __init__(self) -> None:
+        self.signum: int | None = None
+        self._requested = False
+        self._reader, self._writer = os.pipe()
+        os.set_blocking(self._writer, False)
+
+    def set(self, signum: int | None = None) -> None:
+        """Request the stop; safe to call from a signal handler."""
+        if self.signum is None:
+            self.signum = signum
+        self._requested = True
+        with contextlib.suppress(OSError):
+            os.write(self._writer, b"\0")
+
+    def is_set(self) -> bool:
+        """Return whether a stop was requested."""
+        return self._requested
+
+    def wait(self, timeout: float) -> bool:
+        """Sleep until the stop is requested or the timeout ends; return is_set()."""
+        if not self._requested:
+            select.select([self._reader], [], [], timeout)
+        return self._requested
+
+    def close(self) -> None:
+        """Close the pipe."""
+        for descriptor in (self._reader, self._writer):
+            with contextlib.suppress(OSError):
+                os.close(descriptor)
+
+
+def control_loop(config: Config, fan: Fan, stop: StopRequest) -> None:
     """Read the temperature and set the fan until stop is set."""
     metrics = MetricsWriter(config)
     fan_on = True
+    # Whether the rotor may be standing still. True at start: the line was
+    # high for a moment only, and nothing says that the fan ran before.
+    standstill = True
     temp_failed = False
     first = True
     while not stop.is_set():
@@ -440,42 +506,52 @@ def control_loop(config: Config, fan: Fan, stop: threading.Event) -> None:
             temp_failed = False
             duty = compute_duty(temp, config, fan_on)
 
-        starting = fan.duty == FAN_OFF and FAN_OFF < duty < FAN_MAX
-        if starting and config.kick_time > 0:
+        if standstill and FAN_OFF < duty < FAN_MAX and config.kick_time > 0:
             fan.set_duty(FAN_MAX)
-            stop.wait(config.kick_time)
+            if stop.wait(config.kick_time):
+                break
         was_on = fan_on
         fan.set_duty(duty)
         fan_on = duty > FAN_OFF
-        if first and not temp_failed:
+        standstill = not fan_on
+        if temp_failed:
+            pass
+        elif first:
             # Without this line a start above min-temp would log nothing.
-            log.info("first reading %.1f degrees: fan at %g %%", temp, duty)
+            log.info("first reading %.1f degrees: fan at %s %%", temp, format_duty(duty))
+            first = False
         elif fan_on != was_on:
             log.info("fan %s at %.1f degrees", "on" if fan_on else "off", temp)
-        first = False
-        log.debug("fan speed: %g  temp: %.3f", duty, temp)
+        log.debug("fan speed: %s  temp: %.3f", format_duty(duty), temp)
         metrics.write(duty, temp)
         stop.wait(config.wait_time)
 
 
-def run(config: Config, gpio: ModuleType | Any, stop: threading.Event) -> int:
+def run(config: Config, gpio: ModuleType | Any, stop: StopRequest) -> int:
     """Run the control loop; return the exit status.
 
-    Whatever happens, the fan is set to 100 % before the line is released.
+    Whatever happens, 100 % is asked for before the line is released. The
+    status is 1 after an error and when that request failed.
     """
     fan = Fan(gpio, config, chip_numbers())
+    failed = False
     try:
         control_loop(config, fan, stop)
+        if stop.signum is not None:
+            log.info("received %s", signal.Signals(stop.signum).name)
     except Exception:
-        log.exception("unexpected error; fan at 100 %")
-        return 1
+        log.exception("unexpected error; setting the fan to 100 %")
+        failed = True
     finally:
-        fan.full_speed()
+        at_full_speed = fan.full_speed()
         # Let lgpio put the new level on the line before it is released.
         time.sleep(min(2 / config.pwm_freq, 0.5))
         fan.close()
+    if not at_full_speed:
+        log.error("stopped; the fan could not be set to 100 %")
+        return 1
     log.info("stopped; fan at 100 %")
-    return 0
+    return 1 if failed else 0
 
 
 def describe(config: Config) -> str:
@@ -501,11 +577,11 @@ def main(argv: Sequence[str] | None = None, gpio: ModuleType | Any | None = None
     )
     log.info("fan.py %s: %s", __version__, describe(config))
 
-    stop = threading.Event()
+    stop = StopRequest()
 
     def request_stop(signum: int, _frame: object) -> None:
-        log.info("received %s", signal.Signals(signum).name)
-        stop.set()
+        # Nothing here may take a lock, so no logging: see StopRequest.
+        stop.set(signum)
 
     # As PID 1 in a container the process gets no default action for SIGTERM,
     # so without a handler "podman stop" would end in SIGKILL.
@@ -522,6 +598,8 @@ def main(argv: Sequence[str] | None = None, gpio: ModuleType | Any | None = None
     except Exception as error:
         log.error("cannot control the fan: %s", error)
         return 1
+    finally:
+        stop.close()
 
 
 if __name__ == "__main__":
