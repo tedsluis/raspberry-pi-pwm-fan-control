@@ -131,8 +131,9 @@ chose best effort for failing safe and this order:
    does not cover, no advice for Noctua fans, 64-bit only, the Quadlet from
    the version tag, metrics and non-root conditions. Image: licence text,
    `version` and `revision` labels, pip removed.
-3. **Version 2.1.0.** An unknown chip label is refused unless `--gpio-chip`
-   is given, `Restart=always` in the Quadlet, a status line every hour.
+3. **Version 2.1.0 — done.** An unknown chip label is refused unless
+   `--gpio-chip` is given, `Restart=always` in the Quadlet, a status line
+   every hour (`--status-time`). 84 tests.
 4. **Rollout** through `raspberry-fedora-piaware`.
 
 Decided against by the owner: a watchdog, an SBOM and image signing, a

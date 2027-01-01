@@ -123,8 +123,8 @@ All commands run as root.
 
 ```
 curl -fLo /etc/containers/systemd/raspberryfan.container \
-    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/v2.0.2/raspberryfan.container
-podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.2
+    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/v2.1.0/raspberryfan.container
+podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0
 systemctl daemon-reload
 systemctl start raspberryfan.service
 systemctl status raspberryfan.service
@@ -135,7 +135,9 @@ journalctl -u raspberryfan.service
 the official Case Fan on GPIO 18; edit the options under `Exec=` for another
 fan or other temperatures. Take the unit from the same version tag as the
 image, as above. The service starts at boot, does not wait for the
-network, and is restarted by systemd when it fails. The container has a
+network, and is restarted by systemd whenever it ends. Stop it with
+`systemctl stop raspberryfan.service`; after `podman stop` systemd starts it
+again. The container has a
 read-only file system, no capabilities, no network, and only the one GPIO
 device.
 
@@ -150,10 +152,10 @@ setsebool -P container_use_devices on
 
 ```
 podman run -it --rm --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.2 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0 \
     /usr/bin/python3 /src/fan.py --pwm-freq=100 --fan-low=40 --verbose
 
-INFO fan.py 2.0.2: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 pull-up=on node-exporter=off
+INFO fan.py 2.1.0: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 status-time=3600 pull-up=on node-exporter=off
 INFO using GPIO chip 0 (pinctrl-bcm2711)
 DEBUG fan speed: 40  temp: 40.407
 DEBUG fan speed: 43  temp: 40.894
@@ -197,9 +199,9 @@ python3.12 -m venv /opt/fan
 ```
 fan.py [--min-temp C] [--max-temp C] [--fan-low PCT] [--fan-high PCT]
        [--wait-time SEC] [--pwm-gpio N] [--pwm-freq HZ] [--node-exporter]
-       [-v|--verbose] [--hysteresis C] [--kick-time SEC] [--gpio-chip N]
-       [--no-pull-up] [--temp-file PATH] [--metrics-file PATH]
-       [--version] [-h|--help]
+       [-v|--verbose] [--hysteresis C] [--kick-time SEC] [--status-time SEC]
+       [--gpio-chip N] [--no-pull-up] [--temp-file PATH]
+       [--metrics-file PATH] [--version] [-h|--help]
 ```
 
 | Option | Default | Meaning |
@@ -215,7 +217,8 @@ fan.py [--min-temp C] [--max-temp C] [--fan-low PCT] [--fan-high PCT]
 | `-v`, `--verbose` | off | Log every reading. |
 | `--hysteresis` | 2 | A running fan stops only below `--min-temp` minus this value. 0 gives the behaviour of version 1. |
 | `--kick-time` | 0 | Seconds at 100 % when the fan starts from standstill and at the first reading after the start, for fans that do not start at a low duty. 0 disables it. |
-| `--gpio-chip` | by label | Number of the GPIO chip. By default the chip labelled `pinctrl-bcm2711` or `pinctrl-bcm2835` is used, with chip 0 as the fallback. |
+| `--status-time` | 3600 | Log the temperature and the fan speed once in this many seconds, as a sign of life. 0 disables it. |
+| `--gpio-chip` | by label | Number of the GPIO chip. By default the chip labelled `pinctrl-bcm2711` or `pinctrl-bcm2835` is used; without such a chip the script stops. With this option any chip is accepted. |
 | `--no-pull-up` | | Do not enable the internal pull-up on the control line. |
 | `--temp-file` | `/sys/class/thermal/thermal_zone0/temp` | File with the temperature in millidegrees. |
 | `--metrics-file` | `/var/lib/node_exporter/fan-metrics.prom` | Metrics file for `--node-exporter`. |
@@ -235,7 +238,8 @@ not control it. This is best effort, not a guarantee:
 
 * **Stop** (`systemctl stop`, `podman stop`, Ctrl-C): the script asks lgpio
   for 100 % and exits with status 0. If lgpio refuses, it says so and exits
-  with status 1.
+  with status 1. With the Quadlet, systemd starts it again unless the stop
+  came from `systemctl stop`.
 * **Error** in the script or in lgpio: the same request for 100 %, exit
   status 1, and systemd starts it again.
 * **Unreadable temperature**: 100 % for as long as it lasts.
@@ -255,7 +259,8 @@ What it does not cover:
   whether the rotor turns: the official fan has no tachometer lead. A
   blocked or broken fan, a loose lead or a missing 5 V goes unnoticed.
 * **A script that hangs** keeps the last duty; systemd restarts it only
-  when it exits.
+  when it exits. The line `status: 38.2 degrees, fan at 48.7 %` that the
+  script logs every hour (`--status-time`) shows that it still runs.
 * **Another fan or another Pi.** The behaviour of a released line was
   measured with the official Case Fan on a Pi 4B only.
 
@@ -303,7 +308,7 @@ mkdir /var/lib/node_exporter
 podman run -d --rm --name raspberryfan \
     -v /var/lib/node_exporter:/var/lib/node_exporter:Z \
     --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.2 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0 \
     /usr/bin/python3 /src/fan.py --node-exporter --pwm-freq=100 --fan-low=40
 
 node_exporter --collector.textfile.directory=/var/lib/node_exporter
@@ -336,12 +341,12 @@ controlled this way.
 The container has no GPIO device. Pass it with `--device=/dev/gpiochip0`
 (`AddDevice=` in the Quadlet).
 
-**`no GPIO chip with a known label found, trying chip 0`, or the wrong pins
-react.**
+**`no GPIO chip with a known label (...) found`, or the wrong pins react.**
 The chip numbers are not guaranteed. List the chips on the host with
 `gpiodetect` (package `libgpiod-utils`); the header pins are on the chip
 labelled `pinctrl-bcm2711` (Pi 4) or `pinctrl-bcm2835`. Pass that device to
-the container, and force the number with `--gpio-chip` if needed.
+the container. If the chip with the header pins has another label on your
+board, name it with `--gpio-chip`; version 2.0 tried chip 0 by itself.
 
 **`'GPIO busy'`.**
 Another program or a device-tree overlay uses the line. `gpioinfo` shows the
@@ -377,7 +382,7 @@ needed. [tools/pwm_probe.py](tools/pwm_probe.py) is the script that was used
 for the measurements on a real Pi. Design decisions and their reasons are in
 [docs/decisions.md](docs/decisions.md).
 
-A version tag (`v2.0.2`) makes the CI workflow publish the image to GHCR,
+A version tag (`v2.1.0`) makes the CI workflow publish the image to GHCR,
 after lint, tests and a smoke test on an arm64 runner.
 
 ## Links
