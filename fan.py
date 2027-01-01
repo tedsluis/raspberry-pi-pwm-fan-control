@@ -146,8 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=defaults.kick_time,
         metavar="SEC",
-        help="run at 100 %% for this long when the fan starts from standstill; "
-        "0 disables it (default: %(default)g)",
+        help="run at 100 %% for this long when the fan starts from standstill "
+        "and at the first reading; 0 disables it (default: %(default)g)",
     )
     parser.add_argument(
         "--status-time",
