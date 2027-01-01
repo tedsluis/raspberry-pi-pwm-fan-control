@@ -156,6 +156,30 @@ first commits of this repository were derived from it, before it had a
 licence; the MIT licence of 2021-02-04 is what permits that copy. The image
 holds only the current `fan.py` and is unchanged.
 
+After the review, also on 2027-01-01:
+
+- **GitHub releases.** Every version tag now has a release with its section
+  of `CHANGELOG.md` and the image reference with its digest; a `release`
+  job in the CI workflow makes it (`.github/release-notes.sh`). The
+  releases of 2.0.0 to 2.1.0 were made by hand with the same script.
+- **README checked line by line against the code** (pull request #21):
+  troubleshooting, the example output and the metrics example were wrong
+  or out of date.
+- **Version 2.1.1** (pull request #22, tag `v2.1.1`, image
+  `sha256:2b2860fa263b37467cf81981d98edcb368b2a8c25cc7589462dffedb73b2af05`).
+  The message at a start without a usable GPIO chip tells three cases
+  apart: no device, a device that cannot be opened, a chip with another
+  label. Rolled out with pull request #38 in `raspberry-fedora-piaware`;
+  Materia restarted the service at 23:31 CET: `fan.py 2.1.1`, chip 0
+  (`pinctrl-bcm2711`), first reading 39.4 degrees at 51 % two seconds
+  later, no error, no SELinux denial, ADS-B containers untouched. On the
+  Pi a one-off container without a device said `no GPIO device
+  (/dev/gpiochip*) found`, and one with `/dev/gpiochip1` said `chip 1 is
+  'raspberrypi-exp-gpio'`. The case of a device that cannot be opened was
+  seen only with a local build and a device node that is no GPIO chip.
+- **Branches.** `modernize-fedora45` is deleted here, and seven local
+  branches of merged pull requests in `raspberry-fedora-piaware`.
+
 ## To do in a later session
 
 1. **24-hour run: done** (2027-01-01). 25.9 hours without a restart, error
@@ -170,10 +194,12 @@ holds only the current `fan.py` and is unchanged.
    `journalctl -u raspberryfan.service --since "2027-01-01 11:45" | grep -c
    "fan off"` stays 0 over a day, and where the temperature settles.
    Since 2.1.0 a `status:` line every hour shows the temperature and the
-   duty, so the same check can also count those lines: 24 per day.
-3. **Old image on the Pi.** The 2.0.0 image is still in Podman storage and
-   unused. Remove it with `podman rmi` by its digest
-   (`sha256:771b6dad...`), or leave it: it is the image to go back to.
+   duty, so the same check can also count those lines: 24 per day. The
+   rollout of 2.1.1 restarted the service at 23:31 CET on 2027-01-01, so
+   count from there. Until then: no `fan off` line since 11:45.
+3. **Old images on the Pi.** The images 2.0.0, 2.0.1 and 2.1.0 are still
+   in Podman storage and unused. Remove them with `podman rmi` by digest,
+   or leave 2.1.0 (`sha256:6e6fe0f5...`): it is the image to go back to.
 4. **Renovate.** The app has access (Dependency Dashboard, issue #9). Check
    that its first pull requests here are sensible, and that in
    `raspberry-fedora-piaware` an update of the fan image arrives without
@@ -187,10 +213,11 @@ holds only the current `fan.py` and is unchanged.
 
 ## State of the Pi
 
-`raspberryfan.service` runs image 2.1.0 from `/etc/containers/systemd/fan/`,
+`raspberryfan.service` runs image 2.1.1 from `/etc/containers/systemd/fan/`,
 managed by Materia, with `Restart=always`. The test image `localhost/fan-p3` is removed. Nothing
 else on the Pi was changed: no packages, no device tree, no other services.
-Roll back to 2.0.1: revert pull request #37 in `raspberry-fedora-piaware`.
+Roll back to 2.1.0: revert pull request #38 in `raspberry-fedora-piaware`
+(and #37 as well for 2.0.1 with `Restart=on-failure`).
 Remove the fan control: take `"fan"` out of the host in its `MANIFEST.toml`
 (pull request); with the service gone the pull-up keeps the fan at full
 speed until the next reboot.
