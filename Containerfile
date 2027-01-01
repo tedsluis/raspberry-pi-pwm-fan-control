@@ -18,13 +18,16 @@ COPY requirements.txt /tmp/requirements.txt
 
 # /usr/bin/python3 keeps the command line of earlier versions working:
 #   /usr/bin/python3 /src/fan.py ...
+# pip is removed afterwards: nothing is installed at run time.
 RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ignore \
         --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt \
     && ln -s /usr/local/bin/python3 /usr/bin/python3 \
     && mkdir -p /src /var/lib/node_exporter \
-    && python3 -c "import lgpio"
+    && python3 -c "import lgpio" \
+    && pip uninstall --yes --disable-pip-version-check --root-user-action=ignore pip
 
+COPY LICENSE /usr/share/licenses/raspberry-pi-pwm-fan-control/LICENSE
 COPY fan.py /src/fan.py
 
 CMD ["/usr/bin/python3", "/src/fan.py"]

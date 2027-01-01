@@ -5,7 +5,8 @@ every session. The assignment itself is in the owner's prompt; decisions are
 in [`docs/decisions.md`](docs/decisions.md), evidence in
 [`docs/analyse.md`](docs/analyse.md).
 
-Branch: `modernize-fedora45` (not pushed).
+Everything up to version 2.0.2 is merged in `main`; work goes through pull
+requests.
 
 ## Standing rules (short)
 
@@ -112,6 +113,35 @@ Pull request #11, tag `v2.0.1`, image
 Rolled out by Materia on 2026-12-31 at 08:17 CET (pull request #31 in
 `raspberry-fedora-piaware`); both fixes were seen in the journal:
 `first reading 43.3 degrees: fan at 49 %`, and no lgpio warning.
+
+## Review of 2027-01-01 — in progress
+
+An independent audit of 2.0.1 (report in `local/`, not in Git) gave 17
+findings, none critical or high. Checked and weighed on 2027-01-01; the owner
+chose best effort for failing safe and this order:
+
+1. **Version 2.0.2 — done.** The fixes: a signal handler that could hang, no
+   kick at the first reading, `--fan-high` not reached at a fractional
+   `--max-temp`, a success line after a refused 100 %, a missing
+   first-reading line, a chip handle left open, a predictable temporary
+   metrics file. Pull request #15, tag `v2.0.2`, image
+   `sha256:9a2a854c427b337866e4d81f7514e9575eaeb986749223e9e4a813837a9aec6c`.
+   80 tests.
+2. **Documentation — done.** README: failing safe is best effort and what it
+   does not cover, no advice for Noctua fans, 64-bit only, the Quadlet from
+   the version tag, metrics and non-root conditions. Image: licence text,
+   `version` and `revision` labels, pip removed.
+3. **Version 2.1.0.** An unknown chip label is refused unless `--gpio-chip`
+   is given, `Restart=always` in the Quadlet, a status line every hour.
+4. **Rollout** through `raspberry-fedora-piaware`.
+
+Decided against by the owner: a watchdog, an SBOM and image signing, a
+32-bit image, hardware PWM and measurements with an oscilloscope or
+tachometer.
+
+Left for the owner: the original project of DriftKingTW now carries an MIT
+licence. Whether its notice must be included here depends on what is left of
+that code; the review could not judge it.
 
 ## To do in a later session
 

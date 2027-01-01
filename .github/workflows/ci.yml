@@ -55,14 +55,19 @@ jobs:
           persist-credentials: false
 
       - name: Build
-        run: podman build --tag "$IMAGE:ci" .
+        run: |
+          version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' fan.py)"
+          podman build --tag "$IMAGE:ci" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
 
       - name: Smoke test
         run: |
           podman run --rm "$IMAGE:ci" /usr/bin/python3 -c "import lgpio; print(lgpio.LGPIO_PY_VERSION)"
           podman run --rm --read-only --cap-drop=all "$IMAGE:ci" /usr/bin/python3 /src/fan.py --help
           podman run --rm "$IMAGE:ci" /usr/bin/python3 /src/fan.py --version
-          podman image inspect --format 'size: {{.Size}} bytes' "$IMAGE:ci"
+          podman run --rm "$IMAGE:ci" test -s /usr/share/licenses/raspberry-pi-pwm-fan-control/LICENSE
+          podman image inspect --format 'size: {{.Size}} bytes, labels: {{.Labels}}' "$IMAGE:ci"
 
       - name: Check that the tag matches the version of fan.py
         if: startsWith(github.ref, 'refs/tags/v')
