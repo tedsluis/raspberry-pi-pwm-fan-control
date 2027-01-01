@@ -1,7 +1,7 @@
 # Quadlet unit for the fan control. Install as root:
 #
 #   cp raspberryfan.container /etc/containers/systemd/
-#   podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1
+#   podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0
 #   systemctl daemon-reload
 #   systemctl start raspberryfan.service
 #
@@ -20,7 +20,7 @@ StartLimitIntervalSec=0
 DefaultDependencies=false
 
 [Container]
-Image=ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.0.1
+Image=ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0
 ContainerName=raspberryfan
 # The image is pulled only when it is not in local storage yet, so a normal
 # boot needs no network.
@@ -45,9 +45,10 @@ Exec=/usr/bin/python3 /src/fan.py \
 # Volume=/var/lib/node_exporter:/var/lib/node_exporter:Z
 
 [Service]
-# systemd alone restarts the container. A stop requested with "systemctl
-# stop" ends with exit status 0 and is not restarted.
-Restart=on-failure
+# systemd alone restarts the container, however it ended: also after a
+# "podman stop" or a SIGTERM from elsewhere, which end with exit status 0.
+# Only "systemctl stop raspberryfan.service" keeps it stopped.
+Restart=always
 RestartSec=5s
 
 [Install]

@@ -2,8 +2,9 @@
 """Control a Raspberry Pi fan with software PWM, based on the CPU temperature.
 
 The fan's control lead is driven through the GPIO character device
-(/dev/gpiochipN) with the lgpio module. The script is written to fail safe:
-whenever it stops, crashes or cannot read the temperature, the fan runs.
+(/dev/gpiochipN) with the lgpio module. The script is written to fail safe as
+far as software can: when it stops, fails or cannot read the temperature, it
+asks for full speed, and it leaves the line pulled high when it is gone.
 
 Originally based on https://github.com/DriftKingTW/Raspberry-Pi-PWM-Fan-Control
 """
@@ -27,7 +28,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
-__version__ = "2.0.2"
+__version__ = "2.1.0"
 
 FAN_OFF = 0.0
 FAN_MAX = 100.0
@@ -60,6 +61,7 @@ class Config:
     verbose: bool = False
     hysteresis: float = 2.0
     kick_time: float = 0.0
+    status_time: float = 3600.0
     gpio_chip: int | None = None
     pull_up: bool = True
     temp_file: str = DEFAULT_TEMP_FILE
@@ -72,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fan.py",
         description="Control a Raspberry Pi fan with software PWM, based on "
-        "the CPU temperature. The fan runs whenever this program stops or fails.",
+        "the CPU temperature. On a stop or a failure the fan is set to full speed.",
     )
     parser.add_argument(
         "--min-temp",
@@ -144,15 +146,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=defaults.kick_time,
         metavar="SEC",
-        help="run at 100 %% for this long when the fan starts from standstill; "
-        "0 disables it (default: %(default)g)",
+        help="run at 100 %% for this long when the fan starts from standstill "
+        "and at the first reading; 0 disables it (default: %(default)g)",
+    )
+    parser.add_argument(
+        "--status-time",
+        type=float,
+        default=defaults.status_time,
+        metavar="SEC",
+        help="log the temperature and the fan speed once in this many seconds, "
+        "as a sign of life; 0 disables it (default: %(default)g)",
     )
     parser.add_argument(
         "--gpio-chip",
         type=int,
         default=None,
         metavar="N",
-        help="number of the GPIO chip (/dev/gpiochipN); by default the chip is found by its label",
+        help="number of the GPIO chip (/dev/gpiochipN). By default the chip is "
+        "found by its label, and a chip with an unknown label is refused",
     )
     parser.add_argument(
         "--no-pull-up",
@@ -192,6 +203,7 @@ def parse_args(argv: Sequence[str] | None = None) -> Config:
         "--pwm-freq": config.pwm_freq,
         "--hysteresis": config.hysteresis,
         "--kick-time": config.kick_time,
+        "--status-time": config.status_time,
     }
     for option, value in numbers.items():
         if not math.isfinite(value):
@@ -216,6 +228,8 @@ def parse_args(argv: Sequence[str] | None = None) -> Config:
         parser.error("--hysteresis must not be negative")
     if config.kick_time < 0:
         parser.error("--kick-time must not be negative")
+    if config.status_time < 0:
+        parser.error("--status-time must not be negative")
     return config
 
 
@@ -325,8 +339,8 @@ def open_chip(gpio: ModuleType | Any, forced: int | None, candidates: Sequence[i
     """Open the GPIO chip with the header pins and return its handle.
 
     A forced chip number is used as it is. Otherwise the first visible chip
-    with a known label is used, with chip 0 as the fallback, which is what
-    version 1 always used.
+    with a known label is used. Without such a chip a RuntimeError is raised:
+    line 18 of an unknown chip may be connected to anything.
     """
     if forced is not None:
         log.info("using GPIO chip %d (forced)", forced)
@@ -347,8 +361,11 @@ def open_chip(gpio: ModuleType | Any, forced: int | None, candidates: Sequence[i
             return int(handle)
         with contextlib.suppress(Exception):
             gpio.gpiochip_close(handle)
-    log.warning("no GPIO chip with a known label found, trying chip 0")
-    return int(gpio.gpiochip_open(0))
+    raise RuntimeError(
+        "no GPIO chip with a known label ("
+        + ", ".join(HEADER_CHIP_LABELS)
+        + ") found; name the chip with --gpio-chip"
+    )
 
 
 class Fan:
@@ -492,6 +509,7 @@ def control_loop(config: Config, fan: Fan, stop: StopRequest) -> None:
     standstill = True
     temp_failed = False
     first = True
+    last_status = time.monotonic()
     while not stop.is_set():
         try:
             temp = read_temperature(config.temp_file)
@@ -522,6 +540,12 @@ def control_loop(config: Config, fan: Fan, stop: StopRequest) -> None:
             first = False
         elif fan_on != was_on:
             log.info("fan %s at %.1f degrees", "on" if fan_on else "off", temp)
+        if config.status_time > 0 and time.monotonic() - last_status >= config.status_time:
+            last_status = time.monotonic()
+            if temp_failed:
+                log.info("status: temperature unreadable, fan at 100 %")
+            else:
+                log.info("status: %.1f degrees, fan at %s %%", temp, format_duty(duty))
         log.debug("fan speed: %s  temp: %.3f", format_duty(duty), temp)
         metrics.write(duty, temp)
         stop.wait(config.wait_time)
@@ -561,7 +585,8 @@ def describe(config: Config) -> str:
         f"fan-low={config.fan_low:g} fan-high={config.fan_high:g} "
         f"wait-time={config.wait_time:g} pwm-gpio={config.pwm_gpio} "
         f"pwm-freq={config.pwm_freq:g} hysteresis={config.hysteresis:g} "
-        f"kick-time={config.kick_time:g} pull-up={'on' if config.pull_up else 'off'} "
+        f"kick-time={config.kick_time:g} status-time={config.status_time:g} "
+        f"pull-up={'on' if config.pull_up else 'off'} "
         f"node-exporter={'on' if config.node_exporter else 'off'}"
     )
 

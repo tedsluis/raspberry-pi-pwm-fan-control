@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.1.0 — 2027-01-01
+
+The rest of what the review of 2.0.1 found: three changes of behaviour, and
+the documentation.
+
+### Changed behaviour
+
+- **A GPIO chip with an unknown label is refused.** Version 2.0 fell back to
+  chip 0 with a warning, whatever that chip was. The script now stops with
+  `no GPIO chip with a known label (...) found; name the chip with
+  --gpio-chip`. With `--gpio-chip` any chip is accepted, as before. Nothing
+  changes on a Pi 4, 3 or 2 with a current kernel.
+- **`Restart=always` in `raspberryfan.container`** instead of `on-failure`:
+  after `podman stop` or a SIGTERM from elsewhere the script exits with
+  status 0, and the fan control then stayed off. `systemctl stop` still
+  keeps it stopped.
+- **A status line every hour**, `status: 38.2 degrees, fan at 48.7 %`, as a
+  sign of life: a fan that never stops logged nothing after its first
+  reading. `--status-time` sets the interval, 0 disables it.
+
+### Image
+
+- The licence text is in `/usr/share/licenses/raspberry-pi-pwm-fan-control/`.
+- The labels `org.opencontainers.image.version` and `.revision` name the
+  version and the commit.
+- pip is removed after the installation of lgpio.
+
+### Documentation
+
+- "Failing safe" in the README says that it is best effort and lists what it
+  does not cover: the time before the script has the line, the fan itself, a
+  script that hangs, other hardware.
+- The advice to use 10 kHz for four-wire PC fans is gone; there is a warning
+  about their 25 kHz specification and 5 V pull-ups instead.
+- The image is for 64-bit ARM only and about 150 MB (the 159 MB below was
+  the first build). `requirements.txt` fits CPython 3.12 on 64-bit only.
+- The installation takes the Quadlet from the version tag; conditions for
+  metrics and for running as another user than root.
+
 ## 2.0.2 — 2027-01-01
 
 Fixes for what an independent review of version 2.0.1 found. Nothing changes

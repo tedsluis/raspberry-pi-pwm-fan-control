@@ -188,6 +188,7 @@ def test_help_names_the_real_default(capsys):
         ["--gpio-chip=-1"],
         ["--hysteresis=-1"],
         ["--kick-time=-1"],
+        ["--status-time=-1"],
         ["--min-temp=nan"],
         ["--min-temp=warm"],
         ["--unknown"],
@@ -310,12 +311,22 @@ def test_chip_is_found_by_label(tmp_path, monkeypatch):
     assert ("close", 0) in gpio.calls
 
 
-def test_chip_falls_back_to_0(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr(fan, "chip_numbers", lambda: [0])
+def test_chip_with_an_unknown_label_is_refused(tmp_path, capsys):
+    temp = tmp_path / "temp"
+    temp.write_text("30000\n")
     gpio = FakeLgpio(labels={0: "some-other-chip"})
-    run_loop(tmp_path, [30], gpio=gpio)
+    assert fan.main(["--temp-file", str(temp)], gpio=gpio) == 1
+    assert gpio.claimed is None
+    assert gpio.open_handles == {}
+    out = capsys.readouterr().out
+    assert "no GPIO chip with a known label" in out
+    assert "--gpio-chip" in out
+
+
+def test_chip_with_an_unknown_label_can_be_forced(tmp_path):
+    gpio = FakeLgpio(labels={0: "some-other-chip"})
+    run_loop(tmp_path, [30], args=["--gpio-chip=0"], gpio=gpio)
     assert gpio.claimed[0] == 0
-    assert any("trying chip 0" in record.message for record in caplog.records)
 
 
 def test_chip_can_be_forced(tmp_path):
@@ -685,3 +696,26 @@ def test_metrics_file_without_a_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     fan.write_metrics("fan-metrics.prom", "new\n")
     assert [entry.name for entry in tmp_path.iterdir()] == ["fan-metrics.prom"]
+
+
+def clock(monkeypatch, step):
+    """Make every call of time.monotonic() advance the time by step seconds."""
+    now = iter(range(0, 10**9, step))
+    monkeypatch.setattr(fan.time, "monotonic", lambda: next(now))
+
+
+def test_status_line_as_a_sign_of_life(tmp_path, caplog, monkeypatch):
+    caplog.set_level("INFO")
+    clock(monkeypatch, 1000)
+    run_loop(tmp_path, [41, 41, 41, 41, None, None, None, None, None])
+    messages = [record.message for record in caplog.records]
+    assert "status: 41.0 degrees, fan at 24 %" in messages
+    assert "status: temperature unreadable, fan at 100 %" in messages
+    assert sum(m.startswith("status:") for m in messages) < 5
+
+
+def test_no_status_line_with_status_time_0(tmp_path, caplog, monkeypatch):
+    caplog.set_level("INFO")
+    clock(monkeypatch, 1000)
+    run_loop(tmp_path, [41] * 8, args=["--status-time=0"])
+    assert not any(record.message.startswith("status:") for record in caplog.records)
