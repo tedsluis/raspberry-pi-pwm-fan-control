@@ -133,8 +133,8 @@ Then install the unit and start the service:
 
 ```
 curl -fLo /etc/containers/systemd/raspberryfan.container \
-    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/v2.1.0/raspberryfan.container
-podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0
+    https://raw.githubusercontent.com/tedsluis/raspberry-pi-pwm-fan-control/v2.1.1/raspberryfan.container
+podman pull ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.1
 systemctl daemon-reload
 systemctl start raspberryfan.service
 systemctl status raspberryfan.service
@@ -162,10 +162,10 @@ network, and only the one GPIO device.
 
 ```
 podman run -it --rm --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.1 \
     /usr/bin/python3 /src/fan.py --pwm-freq=100 --fan-low=40 --verbose
 
-INFO fan.py 2.1.0: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 status-time=3600 pull-up=on node-exporter=off
+INFO fan.py 2.1.1: min-temp=40 max-temp=60 fan-low=40 fan-high=100 wait-time=1 pwm-gpio=18 pwm-freq=100 hysteresis=2 kick-time=0 status-time=3600 pull-up=on node-exporter=off
 INFO using GPIO chip 0 (pinctrl-bcm2711)
 INFO first reading 40.4 degrees: fan at 40 %
 DEBUG fan speed: 40  temp: 40.407
@@ -324,7 +324,7 @@ mkdir /var/lib/node_exporter
 podman run -d --rm --name raspberryfan \
     -v /var/lib/node_exporter:/var/lib/node_exporter:Z \
     --device=/dev/gpiochip0 \
-    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.0 \
+    ghcr.io/tedsluis/raspberry-pi-pwm-fan-control:2.1.1 \
     /usr/bin/python3 /src/fan.py --node-exporter --pwm-freq=100 --fan-low=40
 
 node_exporter --collector.textfile.directory=/var/lib/node_exporter
@@ -353,20 +353,23 @@ certain duty, and `--kick-time=2` helps those. The official Case Fan does not
 cool at 10 kHz below about 40 %. A fan with only two leads cannot be
 controlled this way.
 
-**`cannot control the fan: no GPIO chip with a known label (...) found`.**
-The script found no chip that it can open and that carries the header pins.
-Run it with `--verbose` to see whether a chip could not be opened.
+**`cannot control the fan: no GPIO device (/dev/gpiochip*) found`.**
+The container has no GPIO device. Pass it with `--device=/dev/gpiochip0`
+(`AddDevice=` in the Quadlet).
 
-* The container has no GPIO device. Pass it with `--device=/dev/gpiochip0`
-  (`AddDevice=` in the Quadlet).
-* The device cannot be opened: `--verbose` shows `GPIO chip 0 cannot be
-  opened: 'can not open gpiochip'`. See the item about SELinux below.
-* The device is another chip. The chip numbers are not guaranteed. List the
-  chips on the host with `gpiodetect` (package `libgpiod-utils`); the header
-  pins are on the chip labelled `pinctrl-bcm2711` (Pi 4) or
-  `pinctrl-bcm2835`. Pass that device to the container.
-* The chip with the header pins has another label on your board: name it
-  with `--gpio-chip`. Version 2.0 tried chip 0 by itself.
+**`cannot control the fan: cannot open /dev/gpiochip0 (...)`.**
+The device is there but cannot be opened. As root in a container with
+SELinux enforcing, see the item about SELinux below; as another user, the
+permissions on the device.
+
+**`cannot control the fan: no GPIO chip with a known label (...) found: chip 0 is '...'`.**
+The device is another chip than the one with the header pins; the message
+gives its label. The chip numbers are not guaranteed. List the chips on the
+host with `gpiodetect` (package `libgpiod-utils`); the header pins are on
+the chip labelled `pinctrl-bcm2711` (Pi 4) or `pinctrl-bcm2835`. Pass that
+device to the container. If the chip with the header pins has another label
+on your board, name it with `--gpio-chip`; version 2.0 tried chip 0 by
+itself.
 
 **`cannot control the fan: 'can not open gpiochip'`.**
 With `--gpio-chip=N` the script opens `/dev/gpiochipN` whatever its label;
@@ -407,7 +410,7 @@ needed. [tools/pwm_probe.py](tools/pwm_probe.py) is the script that was used
 for the measurements on a real Pi. Design decisions and their reasons are in
 [docs/decisions.md](docs/decisions.md).
 
-A version tag (`v2.1.0`) makes the CI workflow publish the image to GHCR,
+A version tag (`v2.1.1`) makes the CI workflow publish the image to GHCR,
 after lint, tests and a smoke test on an arm64 runner. It then creates the
 [GitHub release](https://github.com/tedsluis/raspberry-pi-pwm-fan-control/releases)
 from the section of [CHANGELOG.md](CHANGELOG.md) for that version, with the

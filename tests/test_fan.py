@@ -320,7 +320,48 @@ def test_chip_with_an_unknown_label_is_refused(tmp_path, capsys):
     assert gpio.open_handles == {}
     out = capsys.readouterr().out
     assert "no GPIO chip with a known label" in out
+    assert "chip 0 is 'some-other-chip'" in out
     assert "--gpio-chip" in out
+
+
+def test_no_gpio_device_is_reported_as_such(capsys, monkeypatch):
+    monkeypatch.setattr(fan, "chip_numbers", lambda: [])
+    assert fan.main([], gpio=FakeLgpio()) == 1
+    out = capsys.readouterr().out
+    assert "cannot control the fan: no GPIO device (/dev/gpiochip*) found" in out
+    assert "--device=/dev/gpiochip0" in out
+    assert "known label" not in out
+
+
+def test_chip_that_cannot_be_opened_is_reported_as_such(capsys, monkeypatch):
+    monkeypatch.setattr(fan, "chip_numbers", lambda: [0])
+    assert fan.main([], gpio=FakeLgpio(labels={})) == 1
+    out = capsys.readouterr().out
+    assert "cannot open /dev/gpiochip0 (can not open gpiochip)" in out
+    assert "container_use_devices" in out
+    assert "known label" not in out
+
+
+def test_unknown_and_unopened_chips_are_both_reported(capsys, monkeypatch):
+    monkeypatch.setattr(fan, "chip_numbers", lambda: [0, 1])
+    gpio = FakeLgpio(labels={1: "raspberrypi-exp-gpio"})
+    assert fan.main([], gpio=gpio) == 1
+    out = capsys.readouterr().out
+    assert "chip 1 is 'raspberrypi-exp-gpio'" in out
+    assert "cannot open /dev/gpiochip0" in out
+    assert gpio.open_handles == {}
+
+
+def test_chip_without_a_label_is_reported(capsys, monkeypatch):
+    monkeypatch.setattr(fan, "chip_numbers", lambda: [0])
+    gpio = FakeLgpio(labels={0: "broken"})
+
+    def info(handle):
+        raise FakeError("no chip info")
+
+    gpio.gpio_get_chip_info = info
+    assert fan.main([], gpio=gpio) == 1
+    assert "chip 0 has no label" in capsys.readouterr().out
 
 
 def test_chip_with_an_unknown_label_can_be_forced(tmp_path):
