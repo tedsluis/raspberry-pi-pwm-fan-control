@@ -399,3 +399,9 @@ GPL-3.0, see [LICENSE](LICENSE). The image contains the licence text in
 `/usr/share/licenses/raspberry-pi-pwm-fan-control/`; its labels
 `org.opencontainers.image.version` and `org.opencontainers.image.revision`
 name the tag and the commit it was built from.
+
+The first version of this script was derived from the script of DriftKingTW,
+which is MIT licensed. None of that code is left in the current `fan.py`,
+but the earlier versions in the git history contain it. Its copyright and
+permission notice is in
+[LICENSES/MIT-DriftKingTW.txt](LICENSES/MIT-DriftKingTW.txt).
