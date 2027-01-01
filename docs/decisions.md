@@ -64,6 +64,11 @@ The Quadlet passes exactly one device. On the target Pi the header chip is
 `/dev/gpiochip0`. How the install script handles a host where the number
 differs is decided in phase 3.
 
+Changed in 2.1.0 (2027-01-01, after the review): without a matching label
+the script stops instead of falling back to chip 0, because line 18 of an
+unknown chip may be connected to anything. `--gpio-chip` still accepts any
+chip.
+
 ## D7. Behaviour on failure — approved 2026-12-30
 
 Requirement (fixed): on any error, on stop and on an unreadable temperature
