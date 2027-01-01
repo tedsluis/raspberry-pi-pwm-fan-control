@@ -98,7 +98,7 @@ public. Pull requests #4 and #5 and issue #3 closed with an explanation.
 
 Open: Renovate needs access to this repository (GitHub app settings, owner).
 
-## Phase 5: documentation and handover — done except the 24-hour run
+## Phase 5: documentation and handover — done
 
 Done: `README.md` rewritten, `CHANGELOG.md` (2.0.0 and 2.0.1, both
 2026-12-31), handover given to the owner on 2026-12-31.
@@ -115,30 +115,15 @@ Rolled out by Materia on 2026-12-31 at 08:17 CET (pull request #31 in
 
 ## To do in a later session
 
-1. **24-hour run.** It started again with the rollout of 2.0.1 on
-   2026-12-31 at 08:17 CET. After 2027-01-01 08:17 CET collect on the Pi:
-   - `systemctl show raspberryfan.service -p NRestarts -p ActiveEnterTimestamp`
-     (expected: no restarts, start time unchanged, unless Materia rolled
-     out a new image);
-   - `journalctl -u raspberryfan.service --since "2026-12-31 08:17"`: any
-     `ERROR` or `WARNING` line, and the number of `fan on` and `fan off`
-     lines;
-   - `podman stats --no-stream raspberryfan` (expected: about 1 % of one
-     core, about 15 MB);
-   - highest temperature: the host check alerts at 80 degrees, so no ntfy
-     alert means it stayed below;
-   - `podman ps`: the four ADS-B containers still up and healthy;
-     `systemctl --failed` empty; `ausearch -m avc -ts 12/31/2026` without
-     denials for the fan container.
-   Add the result to `docs/measurements.md` (section 11) and to
-   `docs/STATUS.md` of `raspberry-fedora-piaware`. That file still names
-   04:45 as the start of the run in its next step 7; correct it there.
-2. **How often the fan switches.** At idle the Pi sits around
-   `--min-temp=40`, so the fan goes on and off every few minutes (seen in
-   the journal: off at 38.0, on at about 41.5). Count the transitions of the
-   24 hours. If it is too often, raise `minTemp` or the hysteresis in
-   `components/fan/MANIFEST.toml` of `raspberry-fedora-piaware`;
-   `--hysteresis` is not a default there yet.
+1. **24-hour run: done** (2027-01-01). 25.9 hours without a restart, error
+   or denial, 0.63 % of one core, ADS-B containers untouched. See
+   `docs/measurements.md`, section 11.
+2. **The fan switches about 26 times per hour** (674 on and off in 25.9
+   hours), because the idle temperature sits around `--min-temp=40`. Waiting
+   for the owner's choice: leave it, widen the hysteresis (fan stays on at
+   40 %) or raise `minTemp` (fan mostly off at idle). Either is a change in
+   `components/fan` of `raspberry-fedora-piaware`; `--hysteresis` must then
+   be added to the quadlet template.
 3. **Old image on the Pi.** The 2.0.0 image is still in Podman storage and
    unused. Remove it with `podman rmi` by its digest
    (`sha256:771b6dad...`), or leave it: it is the image to go back to.

@@ -199,3 +199,27 @@ it would have taken the Pi to its throttling temperature.
 No restart of the fan service, no failed units, no under-voltage message,
 the four ADS-B containers healthy afterwards.
 
+## 11. 24-hour run (2026-12-31 08:17 to 2027-01-01 10:08 CET, 25.9 hours)
+
+Version 2.0.1 as rolled out by Materia, normal PiAware load, no test load.
+
+| What | Result |
+|---|---|
+| Service | Active the whole time, `NRestarts=0`, start time unchanged |
+| Errors and warnings in the journal | None (and no lgpio warning) |
+| CPU time of the unit | 589 s in 25.9 hours: 0.63 % of one core |
+| Memory | 16 MB (peak 73 MB, during the image pull) |
+| Fan transitions | 674 times on and 674 times off: about 26 per hour, every hour alike (12 to 35) |
+| Temperature at "fan on" | 40.4 to 42.4 degrees; at "fan off" 38.0 |
+| Temperature alerts (80 degrees), under-voltage, throttling | None |
+| SELinux denials | None |
+| ADS-B containers | All four up and healthy the whole time |
+
+The fan switches on and off about every 2.3 minutes: at idle the Pi sits
+just around `--min-temp=40`. With the fan at 40 % it cools to 38 degrees in
+about a minute, without the fan it is back above 40 about a minute later.
+Nothing fails, but it is a lot of starts for a fan. A wider hysteresis
+(for example `--hysteresis=5`, off below 35 degrees) would probably keep the
+fan running at 40 % all the time; a higher `--min-temp` (for example 45)
+would keep it off most of the time at idle. Not changed: the owner decides.
+
