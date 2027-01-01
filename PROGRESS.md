@@ -150,9 +150,11 @@ Decided against by the owner: a watchdog, an SBOM and image signing, a
 32-bit image, hardware PWM and measurements with an oscilloscope or
 tachometer.
 
-Left for the owner: the original project of DriftKingTW now carries an MIT
-licence. Whether its notice must be included here depends on what is left of
-that code; the review could not judge it.
+The MIT notice of DriftKingTW: added as `LICENSES/MIT-DriftKingTW.txt`
+(2027-01-01). The current `fan.py` shares no code with that script, but the
+first commits of this repository were derived from it, before it had a
+licence; the MIT licence of 2021-02-04 is what permits that copy. The image
+holds only the current `fan.py` and is unchanged.
 
 ## To do in a later session
 
