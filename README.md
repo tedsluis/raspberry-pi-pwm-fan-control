@@ -27,18 +27,53 @@ kernels.
 ## Supported platform
 
 Tested on a **Raspberry Pi 4B with Fedora 45 (aarch64)**, Podman 6 and the
-official Raspberry Pi 4 Case Fan. Other Pi models with a 40-pin header and a
-64-bit system, and other distributions with Podman or Docker, are expected to
-work but are not tested. Version 1 was tested on the Pi 2B, 3B+ and 4B.
+official Raspberry Pi 4 Case Fan. Nothing else is tested with version 2.
+Version 1 was tested on the Pi 2B, 3B+ and 4B.
 
 The published image is for 64-bit ARM (aarch64) only. There is no image for a
 32-bit system (a Pi Zero or Pi 1, or a 32-bit Raspberry Pi OS on a newer
 model): run the script [without a container](#without-a-container) there.
-That is not tested.
 
-The **Raspberry Pi 5** has its own four-pin fan connector that is controlled
-by the firmware and the kernel. Use that instead; this project is not meant
-for it.
+### Other models: expected, not tested
+
+| Model | Published image | GPIO chip found by label | Expected |
+|---|---|---|---|
+| 3B+ | yes, on a 64-bit system | yes, `pinctrl-bcm2835` | works as on the 4B |
+| 2B rev. 1.2 and 1.3 | yes, on a 64-bit system | yes, `pinctrl-bcm2835` | as the 3B+, but slower |
+| 2B rev. 1.1 | no: 32-bit | yes, `pinctrl-bcm2835` | only without a container |
+| 5 | yes | no, `pinctrl-rp1` | only with `--gpio-chip`; use its fan connector instead |
+
+* **3B+ and 2B.** The header and GPIO 18 are the same as on the 4B. The 2B
+  rev. 1.1 has a 32-bit processor (BCM2836, ARMv7); the later revisions have
+  the 64-bit processor of the Pi 3
+  ([processors](https://www.raspberrypi.com/documentation/computers/processors.html)).
+  Fedora has no 32-bit ARM release since Fedora 37 and does not support the
+  2B ([Fedora on Raspberry Pi](https://docs.fedoraproject.org/en-US/quick-docs/raspberry-pi/)),
+  so a 2B needs another distribution. That the chip on these models has the
+  label `pinctrl-bcm2835` follows from the kernel driver; it was not checked
+  on a board.
+* **Raspberry Pi 5.** It has its own four-pin fan connector with a
+  tachometer lead, controlled by the firmware and the kernel
+  ([documentation](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html)).
+  Use that; this project is not meant for it. The header pins are on
+  another chip there, labelled `pinctrl-rp1`, which is `gpiochip4` on older
+  kernels and `gpiochip0` on newer ones
+  ([GPIO whitepaper](https://pip-assets.raspberrypi.com/categories/685-app-notes-guides-whitepapers/documents/RP-006553-WP-2-A%20history%20of%20GPIO%20usage%20on%20Raspberry%20Pi%20devices,%20and%20current%20best%20practices.pdf)).
+  The script does not know that label and stops, unless the chip is named
+  with `--gpio-chip`. Whether lgpio's software PWM then drives a fan on the
+  header was not tried and not found documented.
+* **Failing safe on another model.** That the fan runs when the control
+  line is released was measured on the 4B only (see
+  [Failing safe](#failing-safe)). The 2B and 3B+ set the pull-up through
+  other registers than the 4B
+  ([kernel patch](https://patchwork.kernel.org/patch/11051681/)); the
+  BCM2835 datasheet is quoted as saying
+  that pull-ups stay even when the core is off, which suggests the same
+  behaviour, but nobody measured it here. For the Pi 5 nothing is known.
+  Do not rely on it without a test.
+
+Other distributions with Podman or Docker are expected to work on these
+models and are not tested either.
 
 ## The fan and the wiring
 
@@ -368,8 +403,9 @@ gives its label. The chip numbers are not guaranteed. List the chips on the
 host with `gpiodetect` (package `libgpiod-utils`); the header pins are on
 the chip labelled `pinctrl-bcm2711` (Pi 4) or `pinctrl-bcm2835`. Pass that
 device to the container. If the chip with the header pins has another label
-on your board, name it with `--gpio-chip`; version 2.0 tried chip 0 by
-itself.
+on your board (`pinctrl-rp1` on a Raspberry Pi 5), name it with
+`--gpio-chip`; version 2.0 tried chip 0 by itself. See
+[Other models](#other-models-expected-not-tested).
 
 **`cannot control the fan: 'can not open gpiochip'`.**
 With `--gpio-chip=N` the script opens `/dev/gpiochipN` whatever its label;
